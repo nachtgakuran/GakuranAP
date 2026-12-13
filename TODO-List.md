@@ -47,7 +47,36 @@ Everything below sits on `DefaultReactionTime` (0.1 s). Any fight against these 
 
 ---
 
-## 4. Config and profile saving
+## 4. Style perks that change animation speed
+
+States that make an attack play faster break every fixed `ReactionTime`, because the impact frame arrives earlier in real time while the stored timing stays put.
+
+**Neko — "Advance"**
+- [ ] Confirm the trigger: described as reaching **35%** (HP? meter? state text?), and confirm it lasts **12 s**
+- [ ] Confirm the speed change: **M1s roughly 30% faster** while Advance is active
+- [ ] Confirm the extension: each **crit that lands adds +3 s** to the timer
+- [ ] Record Neko M1 timings **inside** Advance as a separate set, or derive a multiplier — a single set cannot cover both states
+
+**Jin — post-parry crit speed**
+- [ ] Confirm which animation speeds up: the crit animation itself, not the cooldown
+- [ ] Confirm whether it is only after **your** successful parry, or after any parry in the exchange
+- [ ] Timings captured outside that state will land late once it activates
+
+**Unknown perks**
+- [ ] List any other style that changes animation speed, attack rate, or adds a window-modifying state, so they can be tracked here
+
+**How the tracker currently copes**
+`UpdateAnimationRegistry` estimates the animation start as `now - (TimePosition / Speed) - ConstLatency`, so a changed `AnimationTrack.Speed` **is** partially compensated. What is *not* compensated is the reaction time itself: the parry window is a fixed real-time offset from that start, so on a 30% faster animation the window lands after the impact instead of on it.
+
+**Ideas to test, not implemented**
+- [ ] Scale the window by observed playback speed (measure the window in track time rather than real time)
+- [ ] Detect a speed delta on a live track and re-derive `BlockStart`/`BlockExpire` from it
+- [ ] Per-style speed multiplier slider, so Neko-in-Advance can be tuned without touching the base timing
+- [ ] If the game exposes Advance as an attribute or UI object, gate a stance flag on it
+
+---
+
+## 5. Config and profile saving
 
 - [ ] **`stageNative` silent fallback** — depends on the `ui:GetGakuranConfig` source patch landing. If the INSui build changes, the patch is skipped without a word and saves drop to the staged-temp-file path.
 - [ ] **Profile name rejections** — reserved stems (`basic`, `s config`, `con`, `nul`, `com1`…) and trailing space or dot are rejected with a message that does not say why.
@@ -57,14 +86,14 @@ Everything below sits on `DefaultReactionTime` (0.1 s). Any fight against these 
 
 ---
 
-## 5. Targeting behaviour
+## 6. Targeting behaviour
 
 - [ ] **Strangers get parried at** — `TargetCharacters` is the nearest 1–3 players inside 20 studs with no "is this attack aimed at me" check (`TargetFacingYou` defaults off). Constant `PARRY_ANIM_FAILED` in busy servers, and it looks like mistiming.
 - [ ] **Manual play guidance** — Auto Parry and Auto Dodge both default on. Manual parry requires turning both off.
 
 ---
 
-## 6. Needs verification
+## 7. Needs verification
 
 - [ ] **First-observation latency** — the 150 ms `_failedTracks` backoff may push first reads past the parry window. The only log so far was strangers mid-combo in a 30-player server, so the sample does not prove it. Needs a clean 1v1.
 - [ ] **`Loop detected` spam** — fires when `TimePosition` goes backwards, usually node-address reuse. Each one rebuilds the window and can re-press. Unmeasured impact.
@@ -74,7 +103,7 @@ Everything below sits on `DefaultReactionTime` (0.1 s). Any fight against these 
 
 ---
 
-## 7. Tooling and diagnostics
+## 8. Tooling and diagnostics
 
 - [ ] **Diagnostics are off by default and silent** — with both *Record Test Logs* and *Timing Learner* off, `ShouldRecord` returns false and the copy button produces nothing. Users hit it and get an empty report.
 - [ ] **Excluded from recording** — Wing Chun M2 counter and every `ParryFunction` move (CQC M2, Boxing M2) never produce rows, so complaints about those have no data.
@@ -82,7 +111,7 @@ Everything below sits on `DefaultReactionTime` (0.1 s). Any fight against these 
 
 ---
 
-## 8. Cleanup
+## 9. Cleanup
 
 - [ ] `UpdateSliders` is defined and never called.
 - [ ] `onLocalAnimationAdded` still carries commented-out blocks around the removed stun branch.
