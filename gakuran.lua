@@ -1,4 +1,4 @@
--- Gakuran Combat Control v7.10.35.
+-- Gakuran Combat Control v7.10.36.
 -- Includes profile save recovery, the latest animation IDs, and prior settings/log fixes.
 if type(rawget(_G, "__GakuranCombinedBaseLoaded")) == "table"
     and rawget(_G, "__GakuranCombinedBaseLoaded").jobId == game.JobId then
@@ -12,7 +12,7 @@ end
 
 _G.__GakuranCombinedBaseLoaded = {
     jobId = game.JobId,
-    version = "v7.10.35-combat-control",
+    version = "v7.10.36-combat-control",
 }
 
 -- Matcha currently does not schedule task.delay callbacks. Use a yielding
@@ -2232,7 +2232,7 @@ pcall(function()
 end)
 local UI_Window = UI_Library:CreateWindow({ 
     title = "GAKURAN",
-    subtitle = "COMBAT CONTROL  v7.10.35", 
+    subtitle = "COMBAT CONTROL  v7.10.36", 
     size = Vector2.new(uiWidth, uiHeight),
     rounding = 1.15,
     rowLines = true,
@@ -3099,7 +3099,7 @@ _G.__GakuranSharedConfigManager =
 
 _G.__GakuranSharedConfigManager.Version = 5
 _G.__GakuranSharedConfigManager.AppliedName = nil
-_G.__GakuranSharedConfigManager.DataVersion = "7.10.35"
+_G.__GakuranSharedConfigManager.DataVersion = "7.10.36"
 _G.__GakuranSharedConfigManager.StateFile = "GakuranConfigs/_gakuran_state.json"
 _G.__GakuranSharedConfigManager.NativeFolder = "auto_parry_builder"
 _G.__GakuranSharedConfigManager.AnimationIdAliases = GakuranAnimationIdAliases
@@ -5332,18 +5332,6 @@ local function CreateGroupSliders()
         local animations = grouped[styleName]
         local side = (index % 2 == 1) and "Left" or "Right"
         local styleSection = Config_Tab:Section(styleName, side)
-        if styleName == "JasonAnims" or styleName == "ScarecrowAnims"
-            or styleName == "SystemaAnims" or styleName == "RyuAnims"
-            or styleName == "CapoeiraAnims" or styleName == "TaekwondoAnims"
-            or styleName == "LethweiAnims" or styleName == "NikoAnims" then
-            styleSection:Label("Timings are provisional. Tune each move after testing.")
-        end
-        for _, entry in ipairs(animations) do
-            if entry.info.ShortAwkLabel then
-                styleSection:Label("New Awk timings are starting values. Calibrate each move.")
-                break
-            end
-        end
         local labels = {}
         for _, entry in ipairs(animations) do
             local info = entry.info
@@ -5383,7 +5371,6 @@ local function CreateGroupSliders()
                 name = name .. " [" .. (string.match(tostring(animationId), "%d+") or tostring(animationId)) .. "]"
             end
             if info.ParryFunction then
-                styleSection:Label("Slider not possible for " .. name .. " (uses function)")
                 continue
             end
             local slider = styleSection:Slider("Reaction Time: " .. name, 0, 0.001, 0, 1, "", function(v)
@@ -12345,7 +12332,7 @@ end)
 AutoR_Main:Label("Leave this off unless the current playback byte has been verified; invalid reads can look stopped.")
 AutoR_Status:Button("Copy R trace", function()
     if type(setclipboard) == "function" then
-        setclipboard("Gakuran Auto R v7.10.35; bounded attempt trace\n" .. table.concat(AutoR.Trace, "\n"))
+        setclipboard("Gakuran Auto R v7.10.36; bounded attempt trace\n" .. table.concat(AutoR.Trace, "\n"))
         print("[Auto R] copied " .. tostring(#AutoR.Trace) .. " attempts/events")
     end
 end)
@@ -12862,4 +12849,4 @@ pcall(function()
     UI_Library:SetOpen(true)
 end)
 
-print("[Gakuran AP Share] loaded v7.10.35 Combat Control")
+print("[Gakuran AP Share] loaded v7.10.36 Combat Control")
