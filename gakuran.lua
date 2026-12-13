@@ -1,4 +1,4 @@
--- Gakuran Combat Control v7.10.30.
+-- Gakuran Combat Control v7.10.31.
 -- Includes profile save recovery, the latest animation IDs, and prior settings/log fixes.
 if type(rawget(_G, "__GakuranCombinedBaseLoaded")) == "table"
     and rawget(_G, "__GakuranCombinedBaseLoaded").jobId == game.JobId then
@@ -12,7 +12,7 @@ end
 
 _G.__GakuranCombinedBaseLoaded = {
     jobId = game.JobId,
-    version = "v7.10.30-combat-control",
+    version = "v7.10.31-combat-control",
 }
 
 -- Matcha currently does not schedule task.delay callbacks. Use a yielding
@@ -1684,6 +1684,15 @@ end
 if not table.find(IgnoreIds, 70767328707698) then
     table.insert(IgnoreIds, 70767328707698)
 end
+if not table.find(IgnoreIds, 81812398867374) then
+    table.insert(IgnoreIds, 81812398867374)
+end
+if not table.find(IgnoreIds, 125929664482211) then
+    table.insert(IgnoreIds, 125929664482211)
+end
+if not table.find(IgnoreIds, 83093165652425) then
+    table.insert(IgnoreIds, 83093165652425)
+end
 print("[Gakuran AP Share] built-in ignored animation IDs: " .. tostring(#IgnoreIds))
 -- ===== end new style registrations =====
 
@@ -1912,6 +1921,39 @@ end
 
 local AnimationIdSliders = {}
 
+-- Sanda, Judo and Savate tester IDs.
+for _, spec in ipairs({
+    {"SandaAnims", "1stM1", "74417314120912"},
+    {"SandaAnims", "2ndM1", "94135673610039"},
+    {"SandaAnims", "3rdM1", "108347857436973"},
+    {"SandaAnims", "4thM1", "114644752571053"},
+    {"SandaAnims", "M2", "77631049095693"},
+    {"SandaAnims", "M2", "106017864776590"},
+    {"JudoAnims", "1stM1", "106243816164832"},
+    {"JudoAnims", "2ndM1", "115619549387590"},
+    {"JudoAnims", "3rdM1", "140259392794614"},
+    {"JudoAnims", "4thM1", "79217985977704"},
+    {"JudoAnims", "M2", "104832274278349"},
+    {"SavateAnims", "1stM1", "94279787059258"},
+    {"SavateAnims", "2ndM1", "120379129794630"},
+    {"SavateAnims", "3rdM1", "138344861618456"},
+    {"SavateAnims", "4thM1", "90880050593124"},
+    {"SavateAnims", "M2", "71010390285245"},
+}) do
+    local learningName = spec[2]
+    if spec[1] == "SandaAnims" and spec[2] == "M2" then
+        learningName = "M2 " .. spec[3]
+    end
+    GameConfig["rbxassetid://" .. spec[3]] = {
+        Style = spec[1],
+        DisplayName = spec[2],
+        LearningName = learningName,
+        Heavy = spec[2] == "M2",
+        ProvisionalTiming = true,
+        ReactionTime = DefaultReactionTime,
+    }
+end
+
 local function GetAllFoldersInWorkspace()
     local Folders = {}
 
@@ -2128,7 +2170,7 @@ pcall(function()
 end)
 local UI_Window = UI_Library:CreateWindow({ 
     title = "GAKURAN",
-    subtitle = "COMBAT CONTROL  v7.10.30", 
+    subtitle = "COMBAT CONTROL  v7.10.31", 
     size = Vector2.new(uiWidth, uiHeight),
     rounding = 1.15,
     rowLines = true,
@@ -2995,7 +3037,7 @@ _G.__GakuranSharedConfigManager =
 
 _G.__GakuranSharedConfigManager.Version = 5
 _G.__GakuranSharedConfigManager.AppliedName = nil
-_G.__GakuranSharedConfigManager.DataVersion = "7.10.30"
+_G.__GakuranSharedConfigManager.DataVersion = "7.10.31"
 _G.__GakuranSharedConfigManager.NativeFolder = "auto_parry_builder"
 _G.__GakuranSharedConfigManager.AnimationIdAliases = GakuranAnimationIdAliases
 
@@ -12077,7 +12119,7 @@ end)
 AutoR_Main:Label("Leave this off unless the current playback byte has been verified; invalid reads can look stopped.")
 AutoR_Status:Button("Copy R trace", function()
     if type(setclipboard) == "function" then
-        setclipboard("Gakuran Auto R v7.10.30; bounded attempt trace\n" .. table.concat(AutoR.Trace, "\n"))
+        setclipboard("Gakuran Auto R v7.10.31; bounded attempt trace\n" .. table.concat(AutoR.Trace, "\n"))
         print("[Auto R] copied " .. tostring(#AutoR.Trace) .. " attempts/events")
     end
 end)
@@ -12594,4 +12636,4 @@ pcall(function()
     UI_Library:SetOpen(true)
 end)
 
-print("[Gakuran AP Share] loaded v7.10.30 Combat Control")
+print("[Gakuran AP Share] loaded v7.10.31 Combat Control")
