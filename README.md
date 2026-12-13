@@ -10,6 +10,4 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/nachtgakuran/GakuranA
 
 ## Notes
 
-- `gakuran.lua` is always the current build. The build number is on the first line.
-- Animation offsets are resolved at startup from theo's dump (`/versions` -> newest build) and cached in `GakuranConfigs/offsets_cache.json`. If every mirror and the cache fail, the menu still loads and combat reads stay idle.
 - Press `insert` in game to open the menu.
