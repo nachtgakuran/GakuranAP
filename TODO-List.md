@@ -1,6 +1,6 @@
 # Gakuran TODO List
 
-Living list for `gakuran.lua` (v7.10.32). Check items off as they land. Anything under **Needs verification** is a hypothesis, not a fact.
+Living list for `gakuran.lua` (v7.10.33). Check items off as they land. Anything under **Needs verification** is a hypothesis, not a fact.
 
 ---
 
@@ -53,6 +53,7 @@ Everything below sits on `DefaultReactionTime` (0.1 s). Any fight against these 
 - [ ] **Profile name rejections** — reserved stems (`basic`, `s config`, `con`, `nul`, `com1`…) and trailing space or dot are rejected with a message that does not say why.
 - [ ] **`mergeNative` resurrects removed keys** — a setting turned off in the new profile can come back from the old one, by design, and reads as a save bug.
 - [ ] **State file coverage** — selection is remembered from `GakuranConfigs/_gakuran_state.json`. Keybind changes and UI toggles still rely on the native profile write, so confirm they survive when the native file is missing.
+- [ ] **Matcha extension whitelist** — the probe tries `.lua`, then `.txt`, then `.json` and reports the winner in the console. Confirm which one Matcha actually accepts and note it here.
 
 ---
 
@@ -102,3 +103,6 @@ Everything below sits on `DefaultReactionTime` (0.1 s). Any fight against these 
 - [x] v7.10.32 — `GetPingValue` no longer depends on an undefined executor global; falls back to `Stats` and is clamped
 - [x] v7.10.32 — profile and learned writes verify through a newline/BOM-normalising compare
 - [x] v7.10.32 — selected config persists in `_gakuran_state.json` and is restored on load
+- [x] v7.10.33 — transaction marker, journal stage and learned backups use `.json`; `.ready`/`.next`/`.previous`/`.safe` were rejected by Matcha with `matcha-461: file extension not allowed`, which is what broke every save
+- [x] v7.10.33 — profile extension is probed at runtime (`.lua` → `.txt` → `.json`) instead of assumed
+- [x] v7.10.33 — `ScanConfigNames` ignores `_gakuran_state`, `offsets_cache` and any name starting with `_`
