@@ -1,4 +1,4 @@
--- Gakuran Combat Control v7.10.37.
+-- Gakuran Combat Control v7.10.38.
 -- Includes profile save recovery, the latest animation IDs, and prior settings/log fixes.
 if type(rawget(_G, "__GakuranCombinedBaseLoaded")) == "table"
     and rawget(_G, "__GakuranCombinedBaseLoaded").jobId == game.JobId then
@@ -12,7 +12,7 @@ end
 
 _G.__GakuranCombinedBaseLoaded = {
     jobId = game.JobId,
-    version = "v7.10.37-combat-control",
+    version = "v7.10.38-combat-control",
 }
 
 -- Matcha currently does not schedule task.delay callbacks. Use a yielding
@@ -1963,7 +1963,7 @@ end
 
 local AnimationIdSliders = {}
 
--- Sanda, Judo and Savate tester IDs.
+-- Sanda, Judo, Savate and Bajiquan tester IDs.
 for _, spec in ipairs({
     {"SandaAnims", "1stM1", "74417314120912"},
     {"SandaAnims", "2ndM1", "94135673610039"},
@@ -1981,6 +1981,11 @@ for _, spec in ipairs({
     {"SavateAnims", "3rdM1", "138344861618456"},
     {"SavateAnims", "4thM1", "90880050593124"},
     {"SavateAnims", "M2", "71010390285245"},
+    {"BajiquanAnims", "1stM1", "74986463267195"},
+    {"BajiquanAnims", "2ndM1", "134201967347102"},
+    {"BajiquanAnims", "3rdM1", "115088144954152"},
+    {"BajiquanAnims", "4thM1", "135899219350885"},
+    {"BajiquanAnims", "M2", "82317237873537"},
 }) do
     local info = {
         Style = spec[1],
@@ -2232,7 +2237,7 @@ pcall(function()
 end)
 local UI_Window = UI_Library:CreateWindow({ 
     title = "GAKURAN",
-    subtitle = "COMBAT CONTROL  v7.10.37", 
+    subtitle = "COMBAT CONTROL  v7.10.38", 
     size = Vector2.new(uiWidth, uiHeight),
     rounding = 1.15,
     rowLines = true,
@@ -3099,7 +3104,7 @@ _G.__GakuranSharedConfigManager =
 
 _G.__GakuranSharedConfigManager.Version = 5
 _G.__GakuranSharedConfigManager.AppliedName = nil
-_G.__GakuranSharedConfigManager.DataVersion = "7.10.37"
+_G.__GakuranSharedConfigManager.DataVersion = "7.10.38"
 _G.__GakuranSharedConfigManager.StateFile = "GakuranConfigs/_gakuran_state.json"
 _G.__GakuranSharedConfigManager.NativeFolder = "auto_parry_builder"
 _G.__GakuranSharedConfigManager.AnimationIdAliases = GakuranAnimationIdAliases
@@ -12332,7 +12337,7 @@ end)
 AutoR_Main:Label("Leave this off unless the current playback byte has been verified; invalid reads can look stopped.")
 AutoR_Status:Button("Copy R trace", function()
     if type(setclipboard) == "function" then
-        setclipboard("Gakuran Auto R v7.10.37; bounded attempt trace\n" .. table.concat(AutoR.Trace, "\n"))
+        setclipboard("Gakuran Auto R v7.10.38; bounded attempt trace\n" .. table.concat(AutoR.Trace, "\n"))
         print("[Auto R] copied " .. tostring(#AutoR.Trace) .. " attempts/events")
     end
 end)
@@ -12849,4 +12854,4 @@ pcall(function()
     UI_Library:SetOpen(true)
 end)
 
-print("[Gakuran AP Share] loaded v7.10.37 Combat Control")
+print("[Gakuran AP Share] loaded v7.10.38 Combat Control")
