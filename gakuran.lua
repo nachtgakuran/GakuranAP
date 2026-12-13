@@ -1,4 +1,4 @@
--- Gakuran Combat Control v7.10.32.
+-- Gakuran Combat Control v7.10.33.
 -- Includes profile save recovery, the latest animation IDs, and prior settings/log fixes.
 if type(rawget(_G, "__GakuranCombinedBaseLoaded")) == "table"
     and rawget(_G, "__GakuranCombinedBaseLoaded").jobId == game.JobId then
@@ -12,7 +12,7 @@ end
 
 _G.__GakuranCombinedBaseLoaded = {
     jobId = game.JobId,
-    version = "v7.10.32-combat-control",
+    version = "v7.10.33-combat-control",
 }
 
 -- Matcha currently does not schedule task.delay callbacks. Use a yielding
@@ -2212,7 +2212,7 @@ pcall(function()
 end)
 local UI_Window = UI_Library:CreateWindow({ 
     title = "GAKURAN",
-    subtitle = "COMBAT CONTROL  v7.10.32", 
+    subtitle = "COMBAT CONTROL  v7.10.33", 
     size = Vector2.new(uiWidth, uiHeight),
     rounding = 1.15,
     rowLines = true,
@@ -3079,7 +3079,7 @@ _G.__GakuranSharedConfigManager =
 
 _G.__GakuranSharedConfigManager.Version = 5
 _G.__GakuranSharedConfigManager.AppliedName = nil
-_G.__GakuranSharedConfigManager.DataVersion = "7.10.32"
+_G.__GakuranSharedConfigManager.DataVersion = "7.10.33"
 _G.__GakuranSharedConfigManager.StateFile = "GakuranConfigs/_gakuran_state.json"
 _G.__GakuranSharedConfigManager.NativeFolder = "auto_parry_builder"
 _G.__GakuranSharedConfigManager.AnimationIdAliases = GakuranAnimationIdAliases
@@ -3921,10 +3921,62 @@ function _G.__GakuranSharedConfigManager.EnsureFolder()
     return type(writefile) == "function"
 end
 
+local PROFILE_EXTENSIONS = {"lua", "txt", "json"}
+
+function _G.__GakuranSharedConfigManager.ResolveProfileExtension()
+    local manager = _G.__GakuranSharedConfigManager
+
+    if type(manager.ProfileExtension) == "string" then
+        return manager.ProfileExtension
+    end
+
+    manager.ProfileExtension = "lua"
+
+    if type(writefile) ~= "function" then
+        return manager.ProfileExtension
+    end
+
+    manager.EnsureFolder()
+
+    for _, extension in ipairs(PROFILE_EXTENSIONS) do
+        local probe = manager.Folder .. "/_probe." .. extension
+        local wrote = false
+
+        if pcall(writefile, probe, "1") then
+            if type(readfile) == "function" then
+                local okRead, value = pcall(readfile, probe)
+                wrote = okRead and value == "1"
+            else
+                wrote = true
+            end
+        end
+
+        if type(delfile) == "function" then
+            pcall(delfile, probe)
+        end
+
+        if wrote then
+            manager.ProfileExtension = extension
+            break
+        end
+    end
+
+    if manager.ProfileExtension ~= "lua" then
+        print("[Gakuran Config] saving profiles as ." .. manager.ProfileExtension)
+    end
+
+    return manager.ProfileExtension
+end
+
 function _G.__GakuranSharedConfigManager.PathForName(value)
     local manager = _G.__GakuranSharedConfigManager
     local name = manager.FileProfileName(value)
-    return name and manager.Folder .. "/" .. name .. ".lua"
+    return name
+        and manager.Folder
+            .. "/"
+            .. name
+            .. "."
+            .. _G.__GakuranSharedConfigManager.ResolveProfileExtension()
 end
 
 function _G.__GakuranSharedConfigManager.NativeName(value)
@@ -4003,8 +4055,14 @@ function _G.__GakuranSharedConfigManager.ScanConfigNames()
                 "/"
             )
 
-        local name = path:match("([^/]+)%.[Ll][Uu][Aa]$")
-            or path:match("([^/]+)%.lua%.transaction%.ready$")
+        local extension = _G.__GakuranSharedConfigManager.ResolveProfileExtension()
+        local name = path:match("([^/]+)%." .. extension .. "$")
+
+        if name == "offsets_cache"
+            or name == "_gakuran_state"
+            or string.sub(name or "", 1, 1) == "_" then
+            name = nil
+        end
 
         if _G.__GakuranSharedConfigManager.FileProfileName(name)
             and not seen[name] then
@@ -4638,7 +4696,7 @@ do
             native = manager.NativeFolder .. "/" .. manager.NativeName(name) .. ".json",
             backup = portable .. ".backup.json",
             journal = portable .. ".transaction.json",
-            marker = portable .. ".transaction.ready",
+            marker = portable .. ".marker.json",
         }
     end
 
@@ -5745,22 +5803,22 @@ do
     end
 
     local function lastGoodLearnedBackup(path)
-        local backup, state = readLearnedFile(path .. ".previous")
+        local backup, state = readLearnedFile(path .. ".previous.json")
         if backup and decodeLearnedFile(backup) then return backup, "present" end
-        local older, olderState = readLearnedFile(path .. ".previous.safe")
+        local older, olderState = readLearnedFile(path .. ".safe.json")
         if older and decodeLearnedFile(older) then return older, "present" end
         if state == "missing" and olderState == "missing" then return nil, "missing" end
         return nil, "unavailable"
     end
 
     local function preserveLearnedBackup(path, current)
-        local backup = path .. ".previous"
+        local backup = path .. ".previous.json"
         local raw, status = readLearnedFile(backup)
         if status == "unavailable" then return false end
         if raw == current then return true end
         local lastGood, state = lastGoodLearnedBackup(path)
         if state == "unavailable" then return false end
-        local recovery = path .. ".previous.safe"
+        local recovery = path .. ".safe.json"
         local saved, recoveryState = readLearnedFile(recovery)
         if recoveryState == "unavailable" then return false end
         local fallback = lastGood or current
@@ -5805,7 +5863,7 @@ do
         if type(writefile) ~= "function" then return false end
 
         -- Publish only after the staged bytes and the previous generation read back intact.
-        local stage = path .. ".next"
+        local stage = path .. ".stage.json"
         if not writeLearnedFile(stage, encoded) then return false end
         if previous and not preserveLearnedBackup(path, previous) then return false end
         local current, currentStatus = readLearnedFile(path)
@@ -5869,7 +5927,7 @@ do
         until false
         AdaptiveTiming.LearnedWriteBusy = false
         if not success then
-            warn("[Gakuran settings] Could not verify saved learning. Check the file and the .previous backup.")
+            warn("[Gakuran settings] Could not verify saved learning. Check the file and the .previous.json backup.")
         end
         return success
     end
@@ -12267,7 +12325,7 @@ end)
 AutoR_Main:Label("Leave this off unless the current playback byte has been verified; invalid reads can look stopped.")
 AutoR_Status:Button("Copy R trace", function()
     if type(setclipboard) == "function" then
-        setclipboard("Gakuran Auto R v7.10.32; bounded attempt trace\n" .. table.concat(AutoR.Trace, "\n"))
+        setclipboard("Gakuran Auto R v7.10.33; bounded attempt trace\n" .. table.concat(AutoR.Trace, "\n"))
         print("[Auto R] copied " .. tostring(#AutoR.Trace) .. " attempts/events")
     end
 end)
@@ -12784,4 +12842,4 @@ pcall(function()
     UI_Library:SetOpen(true)
 end)
 
-print("[Gakuran AP Share] loaded v7.10.32 Combat Control")
+print("[Gakuran AP Share] loaded v7.10.33 Combat Control")
