@@ -11,3 +11,7 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/nachtgakuran/GakuranA
 ## Notes
 
 - Press `insert` in game to open the menu.
+
+## TODO
+
+Open items, missing animation IDs and uncalibrated styles live in [TODO-List.md](TODO-List.md).
