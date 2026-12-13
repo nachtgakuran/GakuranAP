@@ -1,4 +1,4 @@
--- Gakuran Combat Control v7.10.38.
+-- Gakuran Combat Control v7.10.59.
 -- Includes profile save recovery, the latest animation IDs, and prior settings/log fixes.
 if type(rawget(_G, "__GakuranCombinedBaseLoaded")) == "table"
     and rawget(_G, "__GakuranCombinedBaseLoaded").jobId == game.JobId then
@@ -12,7 +12,7 @@ end
 
 _G.__GakuranCombinedBaseLoaded = {
     jobId = game.JobId,
-    version = "v7.10.38-combat-control",
+    version = "v7.10.59-combat-control",
 }
 
 -- Matcha currently does not schedule task.delay callbacks. Use a yielding
@@ -73,13 +73,12 @@ local LocalPlayer = Players.LocalPlayer
 
 local UIS = game:GetService("UserInputService")
 local SelectedFolder = nil
-local CycleKeybind = Enum.KeyCode.X
 
 local URL = "https://raw.githubusercontent.com/artxficial/matchastuff/main/esp_utility.lua"
-local ImportESP = loadstring(game:HttpGet(URL))()
+loadstring(game:HttpGet(URL))()
 
 _G.AnimationTracker = nil
-local ImportAnimationTracker = loadstring([==[
+loadstring([==[
 local HttpService = game:GetService("HttpService")
 
 local VERSION_ROOT = "https://offsets.imtheo.lol"
@@ -746,6 +745,54 @@ do
     end
 end
 
+-- Frame pacing. INSui's smart limiter drops the render loop to 30 fps whenever
+-- the pointer has not moved for half a second, which is long enough for a click
+-- to be sampled on one frame in thirty and dropped. While the menu is open the
+-- loop keeps the library's own rate (1/144 s, one step per frame); closed, the
+-- original idle path is untouched.
+do
+    local source = _G.__GakuranUISource
+
+    local delayAnchor = "local full = ProjectState.lite and (1 / 60) or (1 / 144)"
+    local first = type(source) == "string" and string.find(source, delayAnchor, 1, true) or nil
+
+    if first and not string.find(source, delayAnchor, first + 1, true) then
+        source = string.sub(source, 1, first - 1)
+            .. "local full = ProjectState.lite and (1 / 60) or (1 / 144)\n    if ProjectState.open then return full end"
+            .. string.sub(source, first + #delayAnchor)
+    end
+
+    _G.__GakuranUISource = source
+end
+
+-- Spacer rows. A spacer is an item that reports its own height and draws
+-- nothing, so any section can be opened up between two rows without changing
+-- the gap every other row uses. Call it in code order: `section:Space(14)`.
+do
+    local source = _G.__GakuranUISource
+
+    local heightAnchor = "local function getItemHeight(item)"
+    local first = type(source) == "string" and string.find(source, heightAnchor, 1, true) or nil
+
+    if first and not string.find(source, heightAnchor, first + 1, true) then
+        local at = first + #heightAnchor
+        source = string.sub(source, 1, at - 1)
+            .. " if item.space ~= nil then return item.space end"
+            .. string.sub(source, at)
+    end
+
+    local spaceAnchor = "function api:Divider(label)"
+    local second = type(source) == "string" and string.find(source, spaceAnchor, 1, true) or nil
+
+    if second and not string.find(source, spaceAnchor, second + 1, true) then
+        source = string.sub(source, 1, second - 1)
+            .. "function api:Space(px) return makeItem(section, { type = \"label\", label = \"\", space = math.max(0, tonumber(px) or 12), noSave = true }) end\n    "
+            .. string.sub(source, second)
+    end
+
+    _G.__GakuranUISource = source
+end
+
 local UI_Library = loadstring(_G.__GakuranUISource)() or GakuranINSui or INSui
 _G.__GakuranUISource = nil
 
@@ -1191,13 +1238,11 @@ local IgnoreIds = {
 local ParriedAnimation = {"rbxassetid://100773926241456", "rbxassetid://102823909334302", "rbxassetid://96304721384743", "rbxassetid://82979105739696", "rbxassetid://96600699015093",
 "rbxassetid://138519505081692",
 }
-local StunnedAnimation = {"rbxassetid://122541287927198", "rbxassetid://83600639547203", "rbxassetid://80309578200579", "rbxassetid://92787945841620", "rbxassetid://108045962864902", "rbxassetid://104407197874289"}
 local ParryingAnimation = {"rbxassetid://118147060185189", "rbxassetid://80135556847061", "rbxassetid://88718564310179"} -- Blocking
 if not table.find(ParryingAnimation, "rbxassetid://129720157556221") then
     table.insert(ParryingAnimation, "rbxassetid://129720157556221")
 end
 
-local ParryFailed = {"rbxassetid://4210597123"} -- BlockHit
 
 local AutoParryRange = 10
 local MaxCycleRange = 20
@@ -2119,63 +2164,10 @@ local function SetClipboardIgnoreList()
     print(string.format("[Clipboard] Copied %d NEW IDs! (Total historical ignored count is now: %d)", #newlyAddedIds, #IgnoreIds))
 end
 
-local function AnimationGrabber(Folder)
-    local OutputLines = {"{"}
-    
-    for _, Style in Folder:GetChildren() do
-        if not Style.Name:find("Anims") then continue end
-        
-        local styleAnimations = {}
-        
-        for _, Animation in Style:GetChildren() do              
-            if Animation.Name:find("M1") or Animation.Name:find("M2") then 
-                local AnimationIdPointer = memory_read("uintptr_t", Animation.Address + _G.__GakuranAnimationIdOffset)
-                local AnimationId = memory_read("string", AnimationIdPointer) or ""
-                -- Format the individual animation entry
-                local animString = string.format('      ["%s"] = {\n          DisplayName = "%s"\n      }', AnimationId, Animation.Name)
-                table.insert(styleAnimations, animString)
-            end 
-        end
-        
-        if #styleAnimations > 0 then
-            table.insert(OutputLines, string.format('   ["%s"] = {', Style.Name))
-            table.insert(OutputLines, table.concat(styleAnimations, ",\n"))
-            table.insert(OutputLines, '   },')
-        end
-    end
-    
-    table.insert(OutputLines, "}")
-    
-    local Output = table.concat(OutputLines, "\n")
-    setclipboard(Output)
-    print(Output)
-end
 --AnimationGrabber(game.ReplicatedStorage.Animations.Combat)
 
-local function LiteGrabber(Folder)
-    local OutputLines = {}
-    for _, Animation in Folder:GetChildren() do              
-        local AnimationIdPointer = memory_read("uintptr_t", Animation.Address + _G.__GakuranAnimationIdOffset)
-        local AnimationId = memory_read("string", AnimationIdPointer) or ""
-        local String = `Name: {Animation.Name} | Id: {AnimationId}`
-        table.insert(OutputLines, String)
-    end
-
-    local Output = table.concat(OutputLines, "\n")
-    setclipboard(Output)
-    print(Output)
-end
 --LiteGrabber(game.ReplicatedStorage.Animations.Combat.WingChunAnims)
 
-local function UpdateSliders()
-    for animationId, Info in (GameConfig) do 
-        if AnimationIdSliders[animationId] then
-            Info.DefaultReactionTime = DefaultReactionTime
-            local ReactionTime = Info.M1Time or Info.ReactionTime or Info.DefaultReactionTime
-            AnimationIdSliders[animationId]:Set(ReactionTime)            
-        end
-    end
-end
 
 local scheduler = {}
 local pendingTasks = {}
@@ -2237,16 +2229,16 @@ pcall(function()
 end)
 local UI_Window = UI_Library:CreateWindow({ 
     title = "GAKURAN",
-    subtitle = "COMBAT CONTROL  v7.10.38", 
+    subtitle = "COMBAT CONTROL  v7.10.59", 
     size = Vector2.new(uiWidth, uiHeight),
     rounding = 1.15,
-    rowLines = true,
     theme = GakuranTheme,
     configFolder = "auto_parry_builder",
     menuKey = "insert",
     smartFps = true,
     startOpen = true,
 })
+
 
 local Overview_Tab = UI_Window:Tab("Overview", "home")
 local AP_Tab = UI_Window:Tab("Auto Parry", "shield")
@@ -2264,19 +2256,20 @@ Blatant_Tab._tab.description = "Enhanced combat"
 Profiles_Tab._tab.displayName = "PROFILES"
 Profiles_Tab._tab.description = "Save and load settings"
 
+local Save_Section = Profiles_Tab:Section("Save a Config", "Left", "Save your current timings and keybinds")
 local Files_Section = Profiles_Tab:Section("Load a Config", "Left", "Choose a saved or built-in preset")
-local Save_Section = Profiles_Tab:Section("Save a Config", "Right", "Save your current timings and keybinds")
 local Manage_Section = Profiles_Tab:Section("Manage Configs", "Right", "Copy or remove a saved config")
-local AutoplaySection     = AP_Tab:Section("Autoplay", "Left")
-local Config_Section    = AP_Tab:Section("Global Configuration", "Left")
-local ClipboardSection = AP_Tab:Section("Logging", "Left")
 
-local AP_Section        = AP_Tab:Section("Settings", "Right")
+local Config_Section    = AP_Tab:Section("Global Configuration", "Right")
 local Folders_Section   = AP_Tab:Section("Folders", "Right")
-local Combat_Section = Blatant_Tab:Section("Combat", "Left")
+local AP_Section        = AP_Tab:Section("Settings", "Left")
+local AutoplaySection   = AP_Tab:Section("Autoplay", "Left")
+local ClipboardSection  = AP_Tab:Section("Logging", "Right")
+
+local TimingDiag_Section = Blatant_Tab:Section("Timing", "Left")
+local Combat_Section = Blatant_Tab:Section("Combat", "Right")
 local Movement_Section = Blatant_Tab:Section("Movement", "Left")
 local Performance_Section = Blatant_Tab:Section("Performance", "Right")
-local TimingDiag_Section = Blatant_Tab:Section("Timing", "Right")
 
 -- ==========================================================
 -- STATE & UI ELEMENT REFERENCES
@@ -2593,7 +2586,6 @@ local function CreateAPSection()
         end
     )
     GakuranExtraUI.HeightInfluenceSlider:Set(1.00)
-    AP_Section:Label("Original timing preserves the pre-UI height/ping calculation.")
     GakuranExtraUI.HeightTimingModel = "Original"
     AP_Section:Dropdown("Height Timing Model", {"Original"}, {"Original", "Trello estimate"}, false, function(list)
         GakuranExtraUI.HeightTimingModel = list and list[1] or "Original"
@@ -2602,22 +2594,17 @@ local function CreateAPSection()
     AP_Section:Slider("Trello Calibration HP", 100, 1, 85, 115, " HP", function(value)
         GakuranExtraUI.TrelloReferenceHP = value
     end)
-    AP_Section:Label("Trello model: unverified linear HP-to-speed estimate.")
-    AP_Section:Label("Calibration HP is reference opponent max HP for the Trello estimate only.")
-    AP_Section:Label("Original height timing uses character height. Calibration HP has no effect on Original.")
     GakuranExtraUI.TrelloReachMargin = 2
     GakuranExtraUI.TrelloReachToggle = AP_Section:Toggle("Trello M1 Reach Cap", false)
     AP_Section:Slider("Trello Reach Margin", 2, 0.25, 0, 6, " studs", function(value)
         GakuranExtraUI.TrelloReachMargin = value
     end)
-    AP_Section:Label("Optional base M1 reach estimate. Special moves keep their configured range.")
 
     -- Combat
     Combat_Section:Divider("X Target")
     GakuranExtraUI.XTargetLabel = Combat_Section:Label(
         "X Targets: None - press X or use Select / Cycle"
     )
-    Combat_Section:Label("Respects Auto Parry > Multiple Targets.")
     Combat_Section:Button("Select / Cycle X Target", function()
         CycleEvent(true)
     end)
@@ -2634,7 +2621,6 @@ local function CreateAPSection()
 
     GakuranExtraUI.AntiFeintToggle =
         Combat_Section:Toggle("Anti Feint", false)
-    Combat_Section:Label("Drops F if the attack is cancelled before parry registers.")
 
     GakuranExtraUI.CriticalDefenseMode = "50/50 Parry/Dodge"
     local criticalDefenseDropdown = Combat_Section:Dropdown(
@@ -2696,7 +2682,6 @@ local function CreateAPSection()
         end
     )
     wingChunEscapeSlider:Set(0.18)
-    Combat_Section:Label("Turns your M1 away from Wing Chun M2 so the counter misses.")
 
     GakuranExtraUI.CriticalAimLock =
         Combat_Section:Toggle("Crit Aim", false)
@@ -2714,7 +2699,6 @@ local function CreateAPSection()
         end
     )
     criticalAimRangeSlider:Set(12)
-    Combat_Section:Label("Faces your target while your R/crit is playing.")
 
     -- Movement
     Movement_Section:Label("Z = Shadow Step | B = Shadow Crit")
@@ -2809,7 +2793,6 @@ local function CreateAPSection()
     -- Performance
     GakuranExtraUI.LowLagMode =
         Performance_Section:Toggle("Low Lag Mode", true)
-    Performance_Section:Label("Cuts extra ESP and scan work.")
 
     GakuranExtraUI.TargetHealthToggle =
         Performance_Section:Toggle("Opponent HP", false)
@@ -2827,11 +2810,9 @@ local function CreateAPSection()
             end
         )
     GakuranExtraUI.TargetHealthRangeSlider:Set(75)
-    Performance_Section:Label("Compact named bars for nearby players only.")
 
     GakuranExtraUI.PersonalHealthToggle =
         Performance_Section:Toggle("Personal HP", false)
-    Performance_Section:Label("Small local health bar at the bottom of the screen.")
 
     -- Timing
     TimingDiag_Section:Label("Self-test: clear, record, fight, stop, then copy.")
@@ -2872,7 +2853,6 @@ local function CreateAPSection()
     GakuranExtraUI.DiagToggle =
         TimingDiag_Section:Toggle("Record Test Logs", false)
 
-    TimingDiag_Section:Label("Send the copied report to Codex for timing review.")
 
     TimingDiag_Section:Button("Copy Test Logs", function()
         local fn = rawget(_G, "__GakuranTimingDiagnosticsCopy")
@@ -2891,7 +2871,6 @@ local function CreateAPSection()
     end)
 
     TimingDiag_Section:Divider("Grapple Diagnostics")
-    TimingDiag_Section:Label("Select one opponent, start, grapple, stop, then copy. No inputs are sent.")
     GakuranExtraUI.GrappleTraceToggle = TimingDiag_Section:Toggle("Record Grapple Trace", false, function(on)
         local trace = GakuranExtraUI.GrappleTrace
         if not trace then
@@ -2915,8 +2894,6 @@ local function CreateAPSection()
     end)
 
     TimingDiag_Section:Divider("Timing Learner")
-    TimingDiag_Section:Label("Tests 10/3/1 ms candidates using 12 same-setting results.")
-    TimingDiag_Section:Label("Large steps are only used below 50%; worse trials revert.")
 
     GakuranExtraUI.LearningToggle =
         TimingDiag_Section:Toggle("Timing Learner", false)
@@ -2952,34 +2929,34 @@ local function CreateGlobalConfigSection()
         AutoParryRange = v
     end)
     Range:Set(AutoParryRange)
-    GakuranExtraUI.OverviewRange = Range
 
     local Probability = Config_Section:Slider("Probability To Parry", 100, 1, 1, 100, "%", function(v)
         ProbabilityToParry = v
     end)
     Probability:Set(ProbabilityToParry)
 
-    local DefaultSection = Config_Tab:Section("Default Configuration", "Left")
-    
+end
+
+-- 3. Default timing section (created after the style editor so the Config tab
+-- lays out as Reaction Times, Style Editor, Default Configuration)
+local function CreateDefaultTimingSection()
+    local DefaultSection = Config_Tab:Section("Default Configuration", "Right")
+
     local Offset = DefaultSection:Slider("Parry offset", 0, 0.001, -0.2, 0.2, "s", function(v)
         ParryOffset = v
     end)
     Offset:Set(ParryOffset)
-    GakuranExtraUI.OverviewOffset = Offset
 
-    DefaultSection:Label("Positive moves window forward (parry later), Negative moves it backward (parry earlier)")    
+    DefaultSection:Label("Positive moves window forward (parry later), Negative moves it backward (parry earlier)")
 
     PingCompensateToggle = DefaultSection:Toggle("Ping Compensation", true)
-    DefaultSection:Label("Original model subtracts half-ping before height; Trello estimate subtracts it after.")
-    
+
     DefaultSection:Divider("Window")
-    
+
     local Window = DefaultSection:Slider("Default Parry Window", 0.2, 0.01, 0, 1, "", function(v)
         ParryWindow = v
     end)
     Window:Set(ParryWindow)
-    GakuranExtraUI.OverviewWindow = Window
-    DefaultSection:Label("This is usually constant, don't change this.")
 end
 
 -- 3. Folders Section
@@ -3025,64 +3002,34 @@ local function CreateClipboardSection()
         end
     end)
 
-    local elements = {
-        {
-            Type = "Toggle",
-            Name = "Add unknowns to ignore and copy ignore list",
-            Default = false,
-            Keybind = "v",
-            Callback = function(on, instance) 
-                SetClipboardIgnoreList()
-                AnimationsLoggedCache = {}
-                AnimationsLoggedOrder = {}
-                UpdateClipboardSection()
-            end
-        },
-        {
-            Type = "Toggle",
-            Name = "Copy to clipboard",
-            Keybind = "c",
-            Callback = function()
-                SetClipboardLoggedCache()
-            end
-        },
-        {
-            Type = "Toggle",
-            Name = "Clear animation cache",
-            Keybind = "k",
-            Callback = function()
-                AnimationsLoggedCache = {}
-                AnimationsLoggedOrder = {}
-                UpdateClipboardSection()
-            end
-        }
-    }
+    local function ignoreUnknowns()
+        SetClipboardIgnoreList()
+        AnimationsLoggedCache = {}
+        AnimationsLoggedOrder = {}
+        UpdateClipboardSection()
+    end
 
-    for _, config in ipairs(elements) do
-        local instance
+    local function copyLogged()
+        SetClipboardLoggedCache()
+    end
 
-        if game.PlaceId == 128736949265057 then 
-            config.Type = "Button"
-        end
+    local function clearCache()
+        AnimationsLoggedCache = {}
+        AnimationsLoggedOrder = {}
+        UpdateClipboardSection()
+    end
 
-        if config.Type == "Toggle" then
-            instance = ClipboardSection:Toggle(config.Name, config.Default, function(on)
-                if on then  
-                    config.Callback(on, instance)                    
-                end
-                instance:Set(false) 
-            end)
-
-            if config.Keybind then
-                instance:AddKeybind(config.Keybind, "Toggle")
-                GakuranExtraUI.KeybindControls[
-                    "Logging: " .. tostring(config.Name)
-                ] = instance
-            end
-
-        elseif config.Type == "Button" then
-            instance = ClipboardSection:Button(config.Name, config.Callback)
-        end
+    local row = ClipboardSection:Button("Ignore unknowns", ignoreUnknowns)
+    local folded = false
+    if row and row.AddButton then
+        folded = pcall(function()
+            row:AddButton("Copy logged", copyLogged)
+            row:AddButton("Clear cache", clearCache)
+        end)
+    end
+    if not folded then
+        ClipboardSection:Button("Copy logged", copyLogged)
+        ClipboardSection:Button("Clear cache", clearCache)
     end
 end
 
@@ -3104,7 +3051,7 @@ _G.__GakuranSharedConfigManager =
 
 _G.__GakuranSharedConfigManager.Version = 5
 _G.__GakuranSharedConfigManager.AppliedName = nil
-_G.__GakuranSharedConfigManager.DataVersion = "7.10.38"
+_G.__GakuranSharedConfigManager.DataVersion = "7.10.59"
 _G.__GakuranSharedConfigManager.StateFile = "GakuranConfigs/_gakuran_state.json"
 _G.__GakuranSharedConfigManager.NativeFolder = "auto_parry_builder"
 _G.__GakuranSharedConfigManager.AnimationIdAliases = GakuranAnimationIdAliases
@@ -5163,7 +5110,6 @@ end
 -- 5. Files Section
 local function CreateFilesSection()
     Files_Section:Info("Game: " .. tostring(GameName))
-    Files_Section:Label("Select a preset, then load it to apply its timings.")
     _G.__GakuranSharedConfigManager.Dropdown =
         Files_Section:Dropdown(
             "Config", {"Experimental Later"},
@@ -5184,7 +5130,6 @@ local function CreateFilesSection()
         _G.__GakuranSharedConfigManager.RefreshDropdown()
     end)
     Files_Section:Divider("Built-in Presets")
-    Files_Section:Label("Original Timings, Experimental Later and S Config.")
     Files_Section:Button("Reset Original Timings", function()
         _G.__GakuranSharedConfigManager.ResetBasic()
         if _G.__GakuranSharedConfigManager.Dropdown
@@ -5193,7 +5138,6 @@ local function CreateFilesSection()
         end
     end)
 
-    Save_Section:Label("Choose a name to save your current setup.")
     _G.__GakuranSharedConfigManager.NameBox =
         Save_Section:Textbox("Config Name", "MyConfig", function(value)
             _G.__GakuranSharedConfigManager.PendingName = tostring(value or "MyConfig")
@@ -5201,7 +5145,6 @@ local function CreateFilesSection()
     if _G.__GakuranSharedConfigManager.NameBox.item then
         _G.__GakuranSharedConfigManager.NameBox.item.noSave = true
     end
-    Save_Section:Label("Overwrites require confirmation and keep one backup.")
     Save_Section:Button("Save Current", function()
         local manager = _G.__GakuranSharedConfigManager
         local ok, detail = pcall(function() return manager.SaveCurrent() end)
@@ -5234,168 +5177,187 @@ local function CreateFilesSection()
 end
 
 -- 6. Dynamic Group Sliders (Style Configurations Tab)
-function GakuranExtraUI.CreateCompactStrikerSliders(section, animations)
-    -- Keep every ID and its independent timing. Only the selected move/variant
-    -- is displayed; config and learner updates still address the original ID.
-    local groups, moveNames = {}, {}
-    for _, entry in ipairs(animations) do
-        if entry.info.ParryFunction then return false end
-        if not groups[entry.label] then
-            groups[entry.label] = {}
-            table.insert(moveNames, entry.label)
-        end
-        table.insert(groups[entry.label], entry)
-    end
-    if #moveNames == 0 then return false end
-    for _, entries in pairs(groups) do
-        table.sort(entries, function(a, b)
-            if (a.info.LiveStriker == true) ~= (b.info.LiveStriker == true) then
-                return a.info.LiveStriker == true
-            end
-            return tostring(a.id) < tostring(b.id)
-        end)
-    end
-
-    section:Label("Several IDs can belong to one move. Each keeps its own timing.")
-    local selected, syncing, reaction, variants, idLabel
-    local variantEntries = {}
-    local function selectEntry(entry)
-        if not entry then return end
-        selected = entry
-        if reaction then
-            syncing = true
-            reaction:Set(entry.info.M1Time or entry.info.ReactionTime
-                or entry.info.DefaultReactionTime or DefaultReactionTime)
-            syncing = false
-        end
-        if idLabel then idLabel:SetText("Animation ID: " .. tostring(entry.id)) end
-    end
-    local function selectMove(list)
-        local entries = groups[list and list[1]]
-        if not entries then return end
-        local choices = {}
-        variantEntries = {}
-        for _, entry in ipairs(entries) do
-            local name = (entry.info.LiveStriker and "Current " or "Alias ")
-                .. (string.match(tostring(entry.id), "%d+") or tostring(entry.id))
-            table.insert(choices, name)
-            variantEntries[name] = entry
-        end
-        selectEntry(entries[1])
-        if variants then
-            variants:UpdateChoices(choices)
-            variants:Set({choices[1]})
-        end
-    end
-    local move = section:Dropdown("Striker Move", {moveNames[1]}, moveNames, false, selectMove)
-    variants = section:Dropdown("Striker Animation", {}, {}, false, function(list)
-        selectEntry(variantEntries[list and list[1]])
-    end)
-    reaction = section:Slider("Reaction Time: Selected Striker Move", 0, 0.001, 0, 1, "", function(value)
-        if selected and not syncing then selected.info.ReactionTime = value end
-    end)
-    idLabel = section:Label("")
-    -- Portable timing profiles serialize GameConfig by ID. The temporary editor
-    -- selection/value must not overwrite another variant during native loading.
-    for _, handle in ipairs({move, variants, reaction}) do
-        if handle.item then handle.item.noSave = true end
-    end
-    for _, entry in ipairs(animations) do
-        local handle = {}
-        function handle:Get()
-            return entry.info.M1Time or entry.info.ReactionTime
-                or entry.info.DefaultReactionTime or DefaultReactionTime
-        end
-        function handle:Set(value)
-            local n = tonumber(value)
-            if n and n == n then
-                entry.info.ReactionTime = math.clamp(n, 0, 1)
-                if selected == entry then selectEntry(entry) end
-            end
-            return self
-        end
-        AnimationIdSliders[entry.id] = handle
-    end
-    selectMove({moveNames[1]})
-    return true
-end
 
 local function CreateGroupSliders()
-    local grouped, styleNames = {}, {}
     local aliases = _G.__GakuranSharedConfigManager.AnimationIdAliases or {}
+
+    local styleGroups, styleNames = {}, {}
     for animationId, info in pairs(GameConfig or {}) do
-        if aliases[animationId] then continue end
-        local styleName = info.Style or "Unknown"
-        if not grouped[styleName] then
-            grouped[styleName] = {}
-            table.insert(styleNames, styleName)
+        if not aliases[animationId]
+            and type(info) == "table"
+            and info.Style
+            and not info.ParryFunction then
+            local styleName = tostring(info.Style)
+            if not styleGroups[styleName] then
+                styleGroups[styleName] = {}
+                styleNames[#styleNames + 1] = styleName
+            end
+            styleGroups[styleName][#styleGroups[styleName] + 1] = { id = animationId, info = info }
         end
-        table.insert(grouped[styleName], {id = animationId, info = info})
     end
     table.sort(styleNames)
-    for index, styleName in ipairs(styleNames) do
-        local animations = grouped[styleName]
-        local side = (index % 2 == 1) and "Left" or "Right"
-        local styleSection = Config_Tab:Section(styleName, side)
-        local labels = {}
-        for _, entry in ipairs(animations) do
-            local info = entry.info
-            local name = (info.Blackflash and "Blackflash " or info.ShortAwkLabel and "Awk " or info.Awakened and "Awakened " or info.Reworked and "Rework " or "") .. (info.DisplayName or tostring(entry.id))
-            entry.label = name
-            labels[name] = (labels[name] or 0) + 1
+
+    local function labelFor(info, id)
+        local prefix = info.Blackflash and "Blackflash "
+            or info.ShortAwkLabel and "Awk "
+            or info.Awakened and "Awakened "
+            or info.Reworked and "Rework "
+            or ""
+        return prefix .. tostring(info.DisplayName or id)
+    end
+
+    local function rank(name)
+        local hit = string.match(name, "^(%d)[snrt][tdh]M1$")
+        if hit then return 1, tonumber(hit) or 99 end
+        if string.find(name, "M2", 1, true) then return 2, 0 end
+        if string.find(name, "Crit", 1, true) then return 3, 0 end
+        return 4, 0
+    end
+
+    -- One slot per move name. Moves that ship two asset ids (Sanda M2, Niko M2,
+    -- Dodge Crit, Striker's old/new sets) share a single slot and move together.
+    local styleSlots = {}
+    local maxSlots = 1
+    for _, styleName in ipairs(styleNames) do
+        local byLabel, order = {}, {}
+        for _, entry in ipairs(styleGroups[styleName]) do
+            local label = labelFor(entry.info, entry.id)
+            if not byLabel[label] then
+                byLabel[label] = {}
+                order[#order + 1] = label
+            end
+            byLabel[label][#byLabel[label] + 1] = entry
         end
-        table.sort(animations, function(a, b)
-            if a.label == b.label then return tostring(a.id) < tostring(b.id) end
-            return a.label < b.label
+        table.sort(order, function(a, b)
+            local ra, na = rank(a)
+            local rb, nb = rank(b)
+            if ra ~= rb then return ra < rb end
+            if na ~= nb then return na < nb end
+            return a < b
         end)
-        if styleName == "StrikerAnims"
-            and GakuranExtraUI.CreateCompactStrikerSliders(styleSection, animations) then
-            continue
+        local list = {}
+        for _, label in ipairs(order) do
+            list[#list + 1] = { label = label, members = byLabel[label] }
         end
-        local sharedSeen = {}
-        for _, entry in ipairs(animations) do
-            local animationId, info = entry.id, entry.info
-            local name = entry.label
+        styleSlots[styleName] = list
+        if #list > maxSlots then maxSlots = #list end
+    end
 
-            if info.SharedTiming and sharedSeen[name] then
-                continue
-            end
+    local styleTimings = Config_Tab:Section("Reaction Times", "Right", "Selected style only")
+    local stylePick = Config_Tab:Section("Style Editor", "Left", "Pick a style")
 
-            local sharedEntries = nil
-            if info.SharedTiming then
-                sharedSeen[name] = true
-                sharedEntries = {}
-                for _, other in ipairs(animations) do
-                    if other.label == name and other.info.SharedTiming then
-                        table.insert(sharedEntries, other)
-                    end
+    local slots = {}
+    for index = 1, maxSlots do
+        local slotIndex = index
+        local slider = styleTimings:Slider("-", 0, 0.001, 0, 1, "s", function(value)
+            local slot = slots[slotIndex]
+            if slot and slot.members then
+                for _, entry in ipairs(slot.members) do
+                    entry.info.ReactionTime = value
                 end
             end
+        end)
+        slider:Set(0)
+        if slider.item then slider.item.noSave = true end
+        if slider.NoSave == nil then slider.NoSave = true end
+        slots[index] = { slider = slider, members = nil }
+    end
 
-            if labels[name] > 1 and not sharedEntries then
-                name = name .. " [" .. (string.match(tostring(animationId), "%d+") or tostring(animationId)) .. "]"
-            end
-            if info.ParryFunction then
-                continue
-            end
-            local slider = styleSection:Slider("Reaction Time: " .. name, 0, 0.001, 0, 1, "", function(v)
-                if sharedEntries then
-                    for _, target in ipairs(sharedEntries) do
-                        target.info.ReactionTime = v
-                    end
-                else
-                    info.ReactionTime = v
-                end
-            end)
-            AnimationIdSliders[animationId] = slider
-            if sharedEntries then
-                for _, target in ipairs(sharedEntries) do
-                    AnimationIdSliders[target.id] = slider
+    local function bindStyle(styleName)
+        for animationId, slider in pairs(AnimationIdSliders) do
+            for index = 1, maxSlots do
+                if slots[index].slider == slider then
+                    AnimationIdSliders[animationId] = nil
+                    break
                 end
             end
-            slider:Set(info.M1Time or info.ReactionTime or DefaultReactionTime)
+        end
+
+        local list = styleSlots[styleName] or {}
+
+        for index = 1, maxSlots do
+            local slot = slots[index]
+            local entry = list[index]
+
+            if entry then
+                slot.members = entry.members
+                local first = entry.members[1]
+                local value = first.info.ReactionTime
+                    or first.info.DefaultReactionTime
+                    or DefaultReactionTime
+                slot.slider:SetText(entry.label)
+                pcall(function() slot.slider:Set(value) end)
+                for _, member in ipairs(entry.members) do
+                    AnimationIdSliders[member.id] = slot.slider
+                end
+            else
+                slot.members = nil
+                slot.slider:SetText("-")
+                pcall(function() slot.slider:Set(0) end)
+            end
+        end
+
+        -- INSui keeps every section item visible, so hide unused slots by
+        -- rebuilding the section's item list with only the bound ones.
+        local used = math.min(#list, maxSlots)
+        local section = styleTimings._section
+        local items = section and section.items
+        if type(items) == "table" then
+            local ready = true
+            for index = 1, used do
+                if not slots[index].slider.item then ready = false break end
+            end
+            if ready then
+                table.clear(items)
+                for index = 1, used do
+                    table.insert(items, slots[index].slider.item)
+                end
+            end
         end
     end
+
+    local title = stylePick:Label("EDITING: -")
+
+    local function openStyle(styleName)
+        bindStyle(styleName)
+        pcall(function() title:SetText("EDITING: " .. tostring(styleName):gsub("Anims", "")) end)
+    end
+
+    local columns = 3
+    local index = 1
+    while index <= #styleNames do
+        local first = styleNames[index]
+        local row = stylePick:Button(tostring(first):gsub("Anims", ""), function()
+            openStyle(first)
+        end)
+
+        for offset = 1, columns - 1 do
+            local nextIndex = index + offset
+            if nextIndex <= #styleNames then
+                local name = styleNames[nextIndex]
+                local added = false
+                if row and row.AddButton then
+                    added = pcall(function()
+                        row:AddButton(tostring(name):gsub("Anims", ""), function()
+                            openStyle(name)
+                        end)
+                    end)
+                end
+                if not added then
+                    stylePick:Button(tostring(name):gsub("Anims", ""), function()
+                        openStyle(name)
+                    end)
+                end
+            end
+        end
+
+        index = index + columns
+    end
+
+    if #styleNames > 0 then
+        openStyle(styleNames[1])
+    end
+
     for previousId, currentId in pairs(aliases) do
         AnimationIdSliders[previousId] = AnimationIdSliders[currentId]
     end
@@ -5412,6 +5374,7 @@ local function InitializeUI()
     CreateClipboardSection()
     CreateFilesSection()
     CreateGroupSliders()
+    CreateDefaultTimingSection()
 end
 
 InitializeUI()
@@ -5423,29 +5386,8 @@ UpdateClipboardSection()
 
 -- ==========================================
 local PARRY_DISTANCE = 15 
-local PARRY_COOLDOWN = 0.1
 
-local activeOrbs = {}
 local lastParryAt = 0
-
-local function GetLocalHRP()
-    local localChar = LocalPlayer.Character
-    local HRP = localChar:FindFirstChild("HumanoidRootPart")
-    if not HRP then return nil end 
-    return HRP
-end
-
-function checkRange(Studs, Origin : Part)
-    local HRP = GetLocalHRP()
-
-    if (HRP.Position - Origin.Position).Magnitude < Studs then  
-        return true 
-    else
-        return false 
-    end
-end
-
-local orbSpawnTimes = {} 
 
 local function ListenForOrbs()
     print("Listening for orbs")
@@ -5508,21 +5450,16 @@ local ParryKey = string.byte("F")
 local DodgeKey = string.byte("Q")
 
 local KeyHeld = false
-local TriggerParry = false
 
 local Stunned = false
-local currentStunToken = 0
 
 local AnimationTracker = AnimationTracker.new(IgnoreIds)
 local LocalTracker = AnimationTracker.new(IgnoreIds)
 
-local DamageLogs = false
-local lastAnimationCheck = 0
 local connection = nil
 local previousHealth = 100
 local lastCharacter = nil
 
-local SelectAllMode = true 
 local TargetCharacters = {}
 
 GakuranExtraUI.GrappleTrace = {
@@ -5666,8 +5603,6 @@ end
 
 local EspTrackers = {} 
 
-local PendingReactionTimestamp = nil 
-local EspTracker = nil
 local CurrentIndex = 1
 local COLOR_WHITE = Color3.fromRGB(255, 255, 255)
 local COLOR_RED = Color3.fromRGB(255, 50, 50)
@@ -5676,9 +5611,7 @@ local COLOR_GREEN = Color3.fromRGB(50, 255, 50)
 local AnimationRegistry = {}
 local LastPendingRegData = nil
 local InputRegisteredTime = nil
-local TimeBetweenPressingFandParrying = nil
 
-local InputRegisteredTime = nil
 local ParryRegisteredTime = nil
 local InputLatency = 0 -- (Parry - Input)
 
@@ -7896,23 +7829,6 @@ local function OnParryingAnimationFailed()
 end
 
 
-local StunToken = 0
-local function OnStunned()
-    if CurrentParryState ~= ParryState.STUNNED then 
-        TransitionToState(ParryState.STUNNED)
-    end
-
-    StunToken += 1
-    local MyToken = StunToken
-    
-    
-    scheduler.delay(0.4, function()
-        if MyToken == StunToken then 
-            BlockEnd()
-            TransitionToState(ParryState.IDLE)            
-        end
-    end)
-end
 
 
 local function OnSuccessfulParry()
@@ -8055,7 +7971,6 @@ end
 -- ==========================================
 
 
-local ParryLearningLog = {}  -- {[animId] = {TriggerTime, Style, DisplayName, Count}}
 
 local function onLocalAnimationAdded(anim)
     local animId = anim.AnimationId
@@ -8064,30 +7979,17 @@ local function onLocalAnimationAdded(anim)
         AdaptiveTiming.MarkNormalBlock(LastPendingRegData, animId)
     end
 
-    if table.find(ParriedAnimation, animId) then  
+    if table.find(ParriedAnimation, animId) then
         OnSuccessfulParry()
     end
 
     if table.find(ParryingAnimation, animId) then
-        if not InputRegisteredTime then return end 
-
-        -- For someone reason it was running before UIS??
-       --scheduler.delay(0.01, function()
-          --  if InputRegisteredTime then
-                OnParryingAnimationSuccess()
-          --  end
-       -- end)
+        if not InputRegisteredTime then return end
+        OnParryingAnimationSuccess()
     end
-    
-    if table.find(StunnedAnimation, animId) then
-        -- keypress(string.byte()) if u f in a stun u get a shaky block 
-     --  OnStunned()
-     --  print("stunned")
-    end
-
 end
 
-local AnimationAdded = LocalTracker.AnimationAdded:Connect(onLocalAnimationAdded)
+LocalTracker.AnimationAdded:Connect(onLocalAnimationAdded)
 
 local function LogAnimation(assetId, trackInfo)
     if not AnimationsLoggedCache[assetId] then
@@ -8853,7 +8755,6 @@ end)
 
 
 
-local STATE_MACHINE_TICK = 0.05
 local UTILITY_TICK = 0.5 -- Run 2 times per second
 local LastCycleCheck = 0 
 
@@ -10970,30 +10871,6 @@ end
 local AUTO_R_KEY = 0x52
 local WING_CHUN_M2_NUMERIC_ID = "82196924299426"
 
--- Entire-script ignore for ENEMY Wing Chun M2.
---
--- The base Gakuran auto-parry and this addon both resolve opponent attacks
--- through GameConfig. Remove the Wing Chun M2 entry from that shared lookup so
--- the combined script does not parry, dodge, or Auto-R in response to that move.
---
--- IMPORTANT: this does NOT affect local R acknowledgement below. Our own Wing
--- Chun M2 animation is still recognized directly by animation id through
--- LocalTracker.AnimationAdded.
-local IgnoredEnemyWingChunM2Configs = {}
-
-local function RemoveEnemyWingChunM2FromGameConfig()
-    if type(GameConfig) ~= "table" then
-        return
-    end
-
-    for animationId, attackConfig in pairs(GameConfig) do
-        local numericId = string.match(tostring(animationId or ""), "(%d+)$")
-        if numericId == WING_CHUN_M2_NUMERIC_ID then
-            IgnoredEnemyWingChunM2Configs[animationId] = attackConfig
-            GameConfig[animationId] = nil
-        end
-    end
-end
 
 -- v7.2.4 merge: keep Wing Chun M2 in GameConfig so Fake Wiff still works.
 -- Auto-R independently ignores enemy Wing Chun M2 in EvaluateTarget.
@@ -11371,50 +11248,6 @@ local function ReplayDefenseInput(defense)
     end
 end
 
-local function QueueDefenseBehindActiveR(attempt, key, isF, rawPress, rawRelease)
-    if not attempt or attempt.priorityFromDefense then
-        return false
-    end
-
-    -- Base Dodge often repeats the same key many times. Capture one defense
-    -- request only and swallow the duplicates while R gets its short priority.
-    if attempt.pendingDefense then
-        return true
-    end
-
-    local defense = {
-        key = key,
-        kind = isF and "F" or "dodge",
-        rawPress = rawPress,
-        rawRelease = rawRelease,
-        queuedAt = os.clock(),
-    }
-
-    attempt.pendingDefense = defense
-    Runtime.defenseQueuedBehindR = Runtime.defenseQueuedBehindR + 1
-    Runtime.status = "holding defense for active R"
-
-    local token = attempt.token
-    GakuranDelay(AutoR.Config.ActiveRDefenseHoldDelay, function()
-        local current = Runtime.activeAttempt
-        if not current
-            or current.token ~= token
-            or current.priorityFromDefense
-            or current.pendingDefense ~= defense
-        then
-            return
-        end
-
-        -- R still has not acknowledged. Preserve the original defense instead of
-        -- waiting for the much longer general R acknowledgement timeout.
-        current.pendingDefense = nil
-        Runtime.defenseReplayedBehindR = Runtime.defenseReplayedBehindR + 1
-        Runtime.status = "active R slow -> defense fallback"
-        ReplayDefenseInput(defense)
-    end)
-
-    return true
-end
 
 local function ClearAttempt(reason)
     local attempt = Runtime.activeAttempt
@@ -12337,7 +12170,7 @@ end)
 AutoR_Main:Label("Leave this off unless the current playback byte has been verified; invalid reads can look stopped.")
 AutoR_Status:Button("Copy R trace", function()
     if type(setclipboard) == "function" then
-        setclipboard("Gakuran Auto R v7.10.38; bounded attempt trace\n" .. table.concat(AutoR.Trace, "\n"))
+        setclipboard("Gakuran Auto R v7.10.59; bounded attempt trace\n" .. table.concat(AutoR.Trace, "\n"))
         print("[Auto R] copied " .. tostring(#AutoR.Trace) .. " attempts/events")
     end
 end)
@@ -12771,14 +12604,14 @@ function GakuranExtraUI.CreateOverview()
     local statusOffset = status:Label("PARRY OFFSET  --")
     local statusPing = status:Label("PING  --")
 
-    local information = Overview_Tab:Section("KEY INFORMATION", "Right", "Session details")
+    local quick = Overview_Tab:Section("QUICK TOGGLES", "Right", "The same controls as Defense and Combat")
+    local information = Overview_Tab:Section("KEY INFORMATION", "Left", "Session details")
     information:Label("Cycle target   X")
     information:Label("Menu toggle   Insert")
     local targetName = information:Label("CURRENT TARGET  --")
     local targetDistance = information:Label("TARGET DISTANCE  --")
     local currentFolder = information:Label("TARGET FOLDER  --")
 
-    local quick = Overview_Tab:Section("QUICK TOGGLES", "Left", "The same controls as Defense and Combat")
     local function addToggle(label, original)
         if not original or not original.Get or not original.Set then return end
         local proxy = quick:Toggle(label, original:Get() == true, function(value)
@@ -12795,19 +12628,6 @@ function GakuranExtraUI.CreateOverview()
     addToggle("Height Timing (experimental)", HeightToggle)
     addToggle("Ping Compensation", PingCompensateToggle)
 
-    local reaction = Overview_Tab:Section("REACTION SETTINGS", "Right", "Adjust the same timing controls")
-    local function addSlider(label, original, initial, step, minimum, maximum, suffix)
-        if not original or not original.Get or not original.Set then return end
-        local proxy = reaction:Slider(label, initial, step, minimum, maximum, suffix, function(value)
-            if not state.syncing then original:Set(value) end
-        end)
-        if proxy.item then proxy.item.noSave = true end
-        state.proxies[#state.proxies + 1] = {proxy = proxy, original = original}
-    end
-    addSlider("Parry Offset", GakuranExtraUI.OverviewOffset, ParryOffset, 0.001, -0.2, 0.2, "s")
-    addSlider("Parry Window", GakuranExtraUI.OverviewWindow, ParryWindow, 0.01, 0, 1, "s")
-    addSlider("Auto Parry Range", GakuranExtraUI.OverviewRange, AutoParryRange, 0.1, 7, 80, " studs")
-    reaction:Label("Positive offset parries later; negative offset parries earlier.")
 
     local function updateLabel(handle, value)
         if state.labelValues[handle] ~= value then
@@ -12843,6 +12663,7 @@ function GakuranExtraUI.CreateOverview()
 end
 GakuranExtraUI.CreateOverview()
 
+
 -- Load only after Auto R and all other controls have been registered.
 _G.__GakuranSharedConfigManager.AutoLoad()
 ApplyGakuranTheme()
@@ -12854,4 +12675,4 @@ pcall(function()
     UI_Library:SetOpen(true)
 end)
 
-print("[Gakuran AP Share] loaded v7.10.38 Combat Control")
+print("[Gakuran AP Share] loaded v7.10.59 Combat Control")
