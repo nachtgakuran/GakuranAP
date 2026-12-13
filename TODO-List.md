@@ -38,7 +38,7 @@ Everything below sits on `DefaultReactionTime` (0.1 s). Any fight against these 
 
 ## 3. Timing and consistency
 
-- [ ] **Striker `EHit` registration** — `GetStrikerReactionTime` only checks the digit prefix, so `1stEHit`–`4thEHit` get the accelerating curve and land on 0.06–0.21 s. Should not be registered as parryable M1s.
+- [ ] **Striker `EHit` registration** — `GetStrikerReactionTime` only checks the digit prefix, so `1stEHit`–`4thEHit` get the accelerating curve and land on 0.06–0.21 s. Should not be registered as parryable M1s. Confirmed in the wild: `Block triggered by [StrikerAnims | 4thEHit]` while nobody in the server was using Striker.
 - [ ] **Preset drift on pinned values** — the Experimental preset adds its deltas on top of the calibrated Boxing numbers and the Boxing seeds, and shifts Ali's M1s +10 ms because only `M2`/`M2Right` are pinned to zero.
 - [ ] **Learned offsets depend on load order** — `ApplyStoredToSliders()` folds persisted offsets in at startup, then any preset apply calls `ClearLearnedOffsets` → `ResetLearned(true)`, which subtracts them and clears memory while the file stays on disk. Visible in every startup log as `[LEARNING] runtime offsets cleared for preset`.
 - [ ] **Slider precision vs frame rate** — timings stored to 1 ms, decision grid is one RenderStepped frame (16.7 ms at 60 fps). Anything below that is noise.
