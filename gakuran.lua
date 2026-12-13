@@ -1,4 +1,4 @@
--- Gakuran Combat Control v7.10.31.
+-- Gakuran Combat Control v7.10.32.
 -- Includes profile save recovery, the latest animation IDs, and prior settings/log fixes.
 if type(rawget(_G, "__GakuranCombinedBaseLoaded")) == "table"
     and rawget(_G, "__GakuranCombinedBaseLoaded").jobId == game.JobId then
@@ -12,7 +12,7 @@ end
 
 _G.__GakuranCombinedBaseLoaded = {
     jobId = game.JobId,
-    version = "v7.10.31-combat-control",
+    version = "v7.10.32-combat-control",
 }
 
 -- Matcha currently does not schedule task.delay callbacks. Use a yielding
@@ -22,6 +22,48 @@ local function GakuranDelay(seconds, callback)
         task.wait(seconds)
         callback()
     end)
+end
+
+local function GakuranNormalizeBytes(bytes)
+    if type(bytes) ~= "string" then return bytes end
+    if string.sub(bytes, 1, 3) == "\239\187\191" then
+        bytes = string.sub(bytes, 4)
+    end
+    return (string.gsub(bytes, "\r\n", "\n"))
+end
+
+local ExecutorGetPingValue = GetPingValue
+
+local function GetPingValue()
+    if type(ExecutorGetPingValue) == "function" then
+        local ok, value = pcall(ExecutorGetPingValue)
+        local number = ok and tonumber(value) or nil
+        if number and number == number and number >= 0 and number <= 1000 then
+            return number
+        end
+    end
+
+    local okStats, stats = pcall(function()
+        return game:GetService("Stats")
+    end)
+
+    if okStats and stats then
+        local okItem, item = pcall(function()
+            return stats.Network.ServerStatsItem["Data Ping"]
+        end)
+
+        if okItem and item then
+            local okValue, value = pcall(function()
+                return item:GetValue()
+            end)
+            local number = okValue and tonumber(value) or nil
+            if number and number == number and number >= 0 and number <= 1000 then
+                return number
+            end
+        end
+    end
+
+    return 0
 end
 
 local RunService = game:GetService("RunService")
@@ -1940,18 +1982,18 @@ for _, spec in ipairs({
     {"SavateAnims", "4thM1", "90880050593124"},
     {"SavateAnims", "M2", "71010390285245"},
 }) do
-    local learningName = spec[2]
-    if spec[1] == "SandaAnims" and spec[2] == "M2" then
-        learningName = "M2 " .. spec[3]
-    end
-    GameConfig["rbxassetid://" .. spec[3]] = {
+    local info = {
         Style = spec[1],
         DisplayName = spec[2],
-        LearningName = learningName,
+        LearningName = spec[2],
         Heavy = spec[2] == "M2",
         ProvisionalTiming = true,
         ReactionTime = DefaultReactionTime,
     }
+    if spec[1] == "SandaAnims" and spec[2] == "M2" then
+        info.SharedTiming = true
+    end
+    GameConfig["rbxassetid://" .. spec[3]] = info
 end
 
 local function GetAllFoldersInWorkspace()
@@ -2170,7 +2212,7 @@ pcall(function()
 end)
 local UI_Window = UI_Library:CreateWindow({ 
     title = "GAKURAN",
-    subtitle = "COMBAT CONTROL  v7.10.31", 
+    subtitle = "COMBAT CONTROL  v7.10.32", 
     size = Vector2.new(uiWidth, uiHeight),
     rounding = 1.15,
     rowLines = true,
@@ -2907,7 +2949,7 @@ local function CreateGlobalConfigSection()
     
     DefaultSection:Divider("Window")
     
-    local Window = DefaultSection:Slider("Default Parry Window", 0.3, 0.01, 0, 1, "", function(v)
+    local Window = DefaultSection:Slider("Default Parry Window", 0.2, 0.01, 0, 1, "", function(v)
         ParryWindow = v
     end)
     Window:Set(ParryWindow)
@@ -3037,7 +3079,8 @@ _G.__GakuranSharedConfigManager =
 
 _G.__GakuranSharedConfigManager.Version = 5
 _G.__GakuranSharedConfigManager.AppliedName = nil
-_G.__GakuranSharedConfigManager.DataVersion = "7.10.31"
+_G.__GakuranSharedConfigManager.DataVersion = "7.10.32"
+_G.__GakuranSharedConfigManager.StateFile = "GakuranConfigs/_gakuran_state.json"
 _G.__GakuranSharedConfigManager.NativeFolder = "auto_parry_builder"
 _G.__GakuranSharedConfigManager.AnimationIdAliases = GakuranAnimationIdAliases
 
@@ -3073,6 +3116,40 @@ end
 -- The UI library normally writes bindings to a companion JSON profile. That
 -- profile can be missing or ignored on some executor filesystem builds, so
 -- named Gakuran configs also keep their bindings in the portable .lua file.
+function _G.__GakuranSharedConfigManager.SaveState()
+    if type(writefile) ~= "function" then return false end
+    local manager = _G.__GakuranSharedConfigManager
+
+    return pcall(function()
+        if type(isfolder) == "function"
+            and type(makefolder) == "function"
+            and not isfolder(manager.Folder) then
+            makefolder(manager.Folder)
+        end
+
+        local data = {
+            Selected = tostring(manager.Selected or ""),
+            AppliedName = manager.AppliedName and tostring(manager.AppliedName) or nil,
+            Version = tostring(manager.DataVersion or ""),
+        }
+
+        writefile(manager.StateFile, game:GetService("HttpService"):JSONEncode(data))
+    end)
+end
+
+function _G.__GakuranSharedConfigManager.ReadState()
+    local manager = _G.__GakuranSharedConfigManager
+    if type(readfile) ~= "function" or type(isfile) ~= "function" then return nil end
+
+    local ok, data = pcall(function()
+        if not isfile(manager.StateFile) then return nil end
+        return game:GetService("HttpService"):JSONDecode(readfile(manager.StateFile))
+    end)
+
+    if not ok or type(data) ~= "table" then return nil end
+    return data
+end
+
 function _G.__GakuranSharedConfigManager.CaptureKeybinds()
     local captured = {}
 
@@ -4311,6 +4388,7 @@ function _G.__GakuranSharedConfigManager.LoadNamed(configName)
         end
 
         _G.__GakuranSharedConfigManager.EnableBuiltinPingCompensation()
+        _G.__GakuranSharedConfigManager.SaveState()
 
         return _G.__GakuranSharedConfigManager.ResetBasic()
     end
@@ -4330,6 +4408,7 @@ function _G.__GakuranSharedConfigManager.LoadNamed(configName)
         end
 
         _G.__GakuranSharedConfigManager.EnableBuiltinPingCompensation()
+        _G.__GakuranSharedConfigManager.SaveState()
 
         return _G.__GakuranSharedConfigManager.Apply(
             {
@@ -4356,6 +4435,7 @@ function _G.__GakuranSharedConfigManager.LoadNamed(configName)
         end
 
         _G.__GakuranSharedConfigManager.EnableBuiltinPingCompensation()
+        _G.__GakuranSharedConfigManager.SaveState()
 
         return _G.__GakuranSharedConfigManager.Apply(
             _G.__GakuranSharedConfigManager.BuildSConfig(),
@@ -4477,6 +4557,8 @@ function _G.__GakuranSharedConfigManager.LoadNamedFile(configName)
                 )
             end)
         end
+
+        _G.__GakuranSharedConfigManager.SaveState()
     end
 
     return loaded
@@ -4522,13 +4604,17 @@ do
     end
 
     local function writeVerified(path, bytes)
-        if readOptional(path) == bytes then return end
+        local expected = GakuranNormalizeBytes(bytes)
+        if GakuranNormalizeBytes(readOptional(path)) == expected then return end
         if bytes == false then
             delfile(path)
         else
             writefile(path, bytes)
         end
-        assert(readOptional(path) == bytes, "A profile file could not be written and verified.")
+        assert(
+            GakuranNormalizeBytes(readOptional(path)) == expected,
+            "A profile file could not be written and verified."
+        )
     end
 
     local function encode(value)
@@ -4814,6 +4900,7 @@ do
             pcall(function() manager.Dropdown:Set({savedName}) end)
         end
         manager.Notify("Timing Config", "Saved settings, timings and keybinds for " .. savedName .. ".")
+        manager.SaveState()
         return true, true
     end
 
@@ -4830,6 +4917,7 @@ do
             pcall(function() manager.Dropdown:Set({manager.Selected}) end)
         end
         manager.Notify("Timing Config", "Deleted the selected file profile.")
+        manager.SaveState()
         return true
     end
 end
@@ -4947,6 +5035,35 @@ function _G.__GakuranSharedConfigManager.AutoLoad()
         loaded = _G.__GakuranSharedConfigManager.LoadNamed(
             requested
         ) or loaded
+    end
+
+    if not loaded then
+        local state = _G.__GakuranSharedConfigManager.ReadState()
+        local remembered = state
+            and type(state.Selected) == "string"
+            and state.Selected
+            or nil
+
+        if remembered and remembered ~= "" then
+            local builtin = remembered == "Experimental Later"
+                or remembered == "Original Timings"
+                or remembered == "S Config"
+
+            if builtin then
+                loaded = _G.__GakuranSharedConfigManager.LoadNamed(
+                    remembered
+                ) or loaded
+            else
+                local ok, exists =
+                    _G.__GakuranSharedConfigManager.ProfileExists(remembered)
+
+                if ok and exists then
+                    loaded = _G.__GakuranSharedConfigManager.LoadNamed(
+                        remembered
+                    ) or loaded
+                end
+            end
+        end
     end
 
     if not loaded then
@@ -5164,20 +5281,49 @@ local function CreateGroupSliders()
             and GakuranExtraUI.CreateCompactStrikerSliders(styleSection, animations) then
             continue
         end
+        local sharedSeen = {}
         for _, entry in ipairs(animations) do
             local animationId, info = entry.id, entry.info
             local name = entry.label
-            if labels[name] > 1 then
+
+            if info.SharedTiming and sharedSeen[name] then
+                continue
+            end
+
+            local sharedEntries = nil
+            if info.SharedTiming then
+                sharedSeen[name] = true
+                sharedEntries = {}
+                for _, other in ipairs(animations) do
+                    if other.label == name and other.info.SharedTiming then
+                        table.insert(sharedEntries, other)
+                    end
+                end
+            end
+
+            if labels[name] > 1 and not sharedEntries then
                 name = name .. " [" .. (string.match(tostring(animationId), "%d+") or tostring(animationId)) .. "]"
             end
             if info.ParryFunction then
                 styleSection:Label("Slider not possible for " .. name .. " (uses function)")
                 continue
             end
-            AnimationIdSliders[animationId] = styleSection:Slider("Reaction Time: " .. name, 0, 0.001, 0, 1, "", function(v)
-                info.ReactionTime = v
+            local slider = styleSection:Slider("Reaction Time: " .. name, 0, 0.001, 0, 1, "", function(v)
+                if sharedEntries then
+                    for _, target in ipairs(sharedEntries) do
+                        target.info.ReactionTime = v
+                    end
+                else
+                    info.ReactionTime = v
+                end
             end)
-            AnimationIdSliders[animationId]:Set(info.M1Time or info.ReactionTime or DefaultReactionTime)
+            AnimationIdSliders[animationId] = slider
+            if sharedEntries then
+                for _, target in ipairs(sharedEntries) do
+                    AnimationIdSliders[target.id] = slider
+                end
+            end
+            slider:Set(info.M1Time or info.ReactionTime or DefaultReactionTime)
         end
     end
     for previousId, currentId in pairs(aliases) do
@@ -5593,7 +5739,9 @@ do
     local function writeLearnedFile(path, bytes)
         if type(writefile) ~= "function" then return false end
         local ok = pcall(writefile, path, bytes)
-        return ok and readLearnedFile(path) == bytes
+        if not ok then return false end
+        local stored = readLearnedFile(path)
+        return GakuranNormalizeBytes(stored) == GakuranNormalizeBytes(bytes)
     end
 
     local function lastGoodLearnedBackup(path)
@@ -12119,7 +12267,7 @@ end)
 AutoR_Main:Label("Leave this off unless the current playback byte has been verified; invalid reads can look stopped.")
 AutoR_Status:Button("Copy R trace", function()
     if type(setclipboard) == "function" then
-        setclipboard("Gakuran Auto R v7.10.31; bounded attempt trace\n" .. table.concat(AutoR.Trace, "\n"))
+        setclipboard("Gakuran Auto R v7.10.32; bounded attempt trace\n" .. table.concat(AutoR.Trace, "\n"))
         print("[Auto R] copied " .. tostring(#AutoR.Trace) .. " attempts/events")
     end
 end)
@@ -12636,4 +12784,4 @@ pcall(function()
     UI_Library:SetOpen(true)
 end)
 
-print("[Gakuran AP Share] loaded v7.10.31 Combat Control")
+print("[Gakuran AP Share] loaded v7.10.32 Combat Control")
