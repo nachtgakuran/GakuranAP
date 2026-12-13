@@ -40,7 +40,7 @@ Everything below sits on `DefaultReactionTime` (0.1 s). Any fight against these 
 
 - [ ] **Striker `EHit` registration** — `GetStrikerReactionTime` only checks the digit prefix, so `1stEHit`–`4thEHit` get the accelerating curve and land on 0.06–0.21 s. Should not be registered as parryable M1s.
 - [ ] **Preset drift on pinned values** — the Experimental preset adds its deltas on top of the calibrated Boxing numbers and the Boxing seeds, and shifts Ali's M1s +10 ms because only `M2`/`M2Right` are pinned to zero.
-- [ ] **Learned offsets depend on load order** — `ApplyStoredToSliders()` folds persisted offsets in at startup, then any preset apply calls `ClearLearnedOffsets` → `ResetLearned(true)`, which subtracts them and clears memory while the file stays on disk.
+- [ ] **Learned offsets depend on load order** — `ApplyStoredToSliders()` folds persisted offsets in at startup, then any preset apply calls `ClearLearnedOffsets` → `ResetLearned(true)`, which subtracts them and clears memory while the file stays on disk. Visible in every startup log as `[LEARNING] runtime offsets cleared for preset`.
 - [ ] **Slider precision vs frame rate** — timings stored to 1 ms, decision grid is one RenderStepped frame (16.7 ms at 60 fps). Anything below that is noise.
 - [ ] **Block hold vs window** — `BlockHoldTime` clamps at 0.27 s, so raising `ParryWindow` above that leaves the tail of the window unblocked.
 - [ ] **Ping smoothing** — `GetPingValue` now falls back to `Stats` and is clamped, but it still reports a raw instant sample. Half-ping is subtracted per attempt, so a jittery sample moves the window.
@@ -82,22 +82,22 @@ States that make an attack play faster break every fixed `ReactionTime`, because
 - [ ] **Profile name rejections** — reserved stems (`basic`, `s config`, `con`, `nul`, `com1`…) and trailing space or dot are rejected with a message that does not say why.
 - [ ] **`mergeNative` resurrects removed keys** — a setting turned off in the new profile can come back from the old one, by design, and reads as a save bug.
 - [ ] **State file coverage** — selection is remembered from `GakuranConfigs/_gakuran_state.json`. Keybind changes and UI toggles still rely on the native profile write, so confirm they survive when the native file is missing.
-- [ ] **Matcha extension whitelist** — the probe tries `.lua`, then `.txt`, then `.json` and reports the winner in the console. Confirm which one Matcha actually accepts and note it here.
 
 ---
 
 ## 6. Targeting behaviour
 
-- [ ] **Strangers get parried at** — `TargetCharacters` is the nearest 1–3 players inside 20 studs with no "is this attack aimed at me" check (`TargetFacingYou` defaults off). Constant `PARRY_ANIM_FAILED` in busy servers, and it looks like mistiming.
+- [ ] **Parry range is narrower than the target pool** — `MaxCycleRange` picks targets within 20 studs, `AutoParryRange` executes at 10, and the distance gate sits *after* the registry update. Result: a target between 10 and 20 studs produces `Loop detected` noise and zero parry attempts, with no line explaining why. Either widen the range or log the skip.
+- [ ] **Strangers get parried at** — the pool is the nearest 1–3 players inside 20 studs with no "is this attack aimed at me" check (`TargetFacingYou` defaults off), so unrelated fights can trigger attempts once they are inside 10 studs.
 - [ ] **Manual play guidance** — Auto Parry and Auto Dodge both default on. Manual parry requires turning both off.
 
 ---
 
 ## 7. Needs verification
 
-- [ ] **First-observation latency** — the 150 ms `_failedTracks` backoff may push first reads past the parry window. The only log so far was strangers mid-combo in a 30-player server, so the sample does not prove it. Needs a clean 1v1.
-- [ ] **`Loop detected` spam** — fires when `TimePosition` goes backwards, usually node-address reuse. Each one rebuilds the window and can re-press. Unmeasured impact.
+- [ ] **`Loop detected` spam** — fires when `TimePosition` goes backwards, usually node-address reuse. Each one rebuilds the window and can re-press. Seen four times in two minutes while standing still, so it also fires on strangers' animations entering the pool. Impact unmeasured.
 - [ ] **`Speed = 0.0000` tracks** — several `EHit` rows report zero speed and zero time and are still treated as live.
+- [ ] **Clean 1v1 numbers** — the run itself was confirmed good; the pasted rows are still wanted so `Track/Speed` on first sight and the `Outcome` mix can be read rather than described.
 
 **Clean test protocol:** 1v1, `MultiTarget` off, `Auto Target Nearest` off, press `X` on the actual opponent, nobody else within 20 studs, Record Test Logs on, ten exchanges. Then read `Track/Speed` on first sight and the `Outcome` mix.
 
@@ -105,6 +105,7 @@ States that make an attack play faster break every fixed `ReactionTime`, because
 
 ## 8. Tooling and diagnostics
 
+- [ ] **Silent skips** — a window that is built but dropped by range, facing, `Processed` or probability produces no console line. Add one, or the only visible heartbeat is `Loop detected`.
 - [ ] **Diagnostics are off by default and silent** — with both *Record Test Logs* and *Timing Learner* off, `ShouldRecord` returns false and the copy button produces nothing. Users hit it and get an empty report.
 - [ ] **Excluded from recording** — Wing Chun M2 counter and every `ParryFunction` move (CQC M2, Boxing M2) never produce rows, so complaints about those have no data.
 - [ ] **`gakuran-id-dump.lua`** — reads style / move / id plus `Placeholder`, `Private`, `SourceEnabled`, `PrevId`. Extend to emit the alias table once `PrevId` semantics are confirmed.
@@ -135,3 +136,12 @@ States that make an attack play faster break every fixed `ReactionTime`, because
 - [x] v7.10.33 — transaction marker, journal stage and learned backups use `.json`; `.ready`/`.next`/`.previous`/`.safe` were rejected by Matcha with `matcha-461: file extension not allowed`, which is what broke every save
 - [x] v7.10.33 — profile extension is probed at runtime (`.lua` → `.txt` → `.json`) instead of assumed
 - [x] v7.10.33 — `ScanConfigNames` ignores `_gakuran_state`, `offsets_cache` and any name starting with `_`
+
+### Tested on v7.10.33
+
+- [x] Matcha accepts `.lua` — no `saving profiles as …` line at load
+- [x] Config round-trip — sliders return after load
+- [x] Auto-open — the last saved config is restored on the next launch
+- [x] `Could not verify saved learning` is gone
+- [x] Manual parry is clean with Auto Parry and Auto Dodge off — no script input, no state transitions
+- [x] 57 ignored animation IDs, three Sanda/Judo/Savate idles included
