@@ -1,6 +1,6 @@
 # Gakuran TODO List
 
-Living list for `gakuran.lua` (v7.10.33). Check items off as they land. Anything under **Needs verification** is a hypothesis, not a fact.
+Living list for `gakuran.lua` (v7.10.35). Check items off as they land. Anything under **Needs verification** is a hypothesis, not a fact.
 
 ---
 
@@ -51,11 +51,12 @@ Everything below sits on `DefaultReactionTime` (0.1 s). Any fight against these 
 
 States that make an attack play faster break every fixed `ReactionTime`, because the impact frame arrives earlier in real time while the stored timing stays put.
 
-**Neko — "Advance"**
+**Niko — "Advance"** *(listed as Neko originally, corrected)*
 - [ ] Confirm the trigger: described as reaching **35%** (HP? meter? state text?), and confirm it lasts **12 s**
 - [ ] Confirm the speed change: **M1s roughly 30% faster** while Advance is active
 - [ ] Confirm the extension: each **crit that lands adds +3 s** to the timer
-- [ ] Record Neko M1 timings **inside** Advance as a separate set, or derive a multiplier — a single set cannot cover both states
+- [ ] Record Niko M1 timings **inside** Advance as a separate set, or derive a multiplier — a single set cannot cover both states
+- [ ] Niko crit variants are registered (Redirect Crit, Dodge Crit x2) but uncalibrated and set Heavy = true, so Auto Dodge treats them as heavies. Confirm whether they should be parried instead.
 
 **Jin — post-parry crit speed**
 - [ ] Confirm which animation speeds up: the crit animation itself, not the cooldown
@@ -71,7 +72,7 @@ States that make an attack play faster break every fixed `ReactionTime`, because
 **Ideas to test, not implemented**
 - [ ] Scale the window by observed playback speed (measure the window in track time rather than real time)
 - [ ] Detect a speed delta on a live track and re-derive `BlockStart`/`BlockExpire` from it
-- [ ] Per-style speed multiplier slider, so Neko-in-Advance can be tuned without touching the base timing
+- [ ] Per-style speed multiplier slider, so Niko-in-Advance can be tuned without touching the base timing
 - [ ] If the game exposes Advance as an attribute or UI object, gate a stance flag on it
 
 ---
@@ -136,6 +137,8 @@ States that make an attack play faster break every fixed `ReactionTime`, because
 - [x] v7.10.33 — transaction marker, journal stage and learned backups use `.json`; `.ready`/`.next`/`.previous`/`.safe` were rejected by Matcha with `matcha-461: file extension not allowed`, which is what broke every save
 - [x] v7.10.33 — profile extension is probed at runtime (`.lua` → `.txt` → `.json`) instead of assumed
 - [x] v7.10.33 — `ScanConfigNames` ignores `_gakuran_state`, `offsets_cache` and any name starting with `_`
+- [x] v7.10.34 — Striker EHit ids no longer register as parryable M1s (Striker now reports 5 live animations, not 9)
+- [x] v7.10.35 — Niko Redirect Crit and both Dodge Crit ids registered, Dodge Crit shares one slider
 
 ### Tested on v7.10.33
 
