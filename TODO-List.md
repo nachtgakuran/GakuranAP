@@ -1,6 +1,6 @@
 # Gakuran TODO List
 
-Living list for `gakuran.lua` (v7.10.31). Check items off as they land. Anything under **Needs verification** is a hypothesis, not a fact.
+Living list for `gakuran.lua` (v7.10.32). Check items off as they land. Anything under **Needs verification** is a hypothesis, not a fact.
 
 ---
 
@@ -14,7 +14,6 @@ Living list for `gakuran.lua` (v7.10.31). Check items off as they land. Anything
 | Jeet Kune Do | every move | new style, nothing recorded |
 | Niko | second awakened M2 | `84076430497473` is registered, the other is unknown |
 
-- [ ] Sanda — confirm which of `77631049095693` / `106017864776590` is the real M2 and which is the variant
 - [ ] Reworked styles — use each folder's `PrevId` attribute to fill `GakuranAnimationIdAliases`
 
 ---
@@ -42,20 +41,18 @@ Everything below sits on `DefaultReactionTime` (0.1 s). Any fight against these 
 - [ ] **Striker `EHit` registration** — `GetStrikerReactionTime` only checks the digit prefix, so `1stEHit`–`4thEHit` get the accelerating curve and land on 0.06–0.21 s. Should not be registered as parryable M1s.
 - [ ] **Preset drift on pinned values** — the Experimental preset adds its deltas on top of the calibrated Boxing numbers and the Boxing seeds, and shifts Ali's M1s +10 ms because only `M2`/`M2Right` are pinned to zero.
 - [ ] **Learned offsets depend on load order** — `ApplyStoredToSliders()` folds persisted offsets in at startup, then any preset apply calls `ClearLearnedOffsets` → `ResetLearned(true)`, which subtracts them and clears memory while the file stays on disk.
-- [ ] **`ParryWindow` mismatch** — 0.2 in code, slider declares 0.3, then gets overwritten back to 0.2.
-- [ ] **`GetPingValue` dependency** — executor global, never defined in the script, `esp_utility.lua` or upstream. Called raw in `CalculateParryTiming`, `pcall`ed elsewhere. Returns 0 silently when unavailable, which shifts every attempt by half-ping.
 - [ ] **Slider precision vs frame rate** — timings stored to 1 ms, decision grid is one RenderStepped frame (16.7 ms at 60 fps). Anything below that is noise.
 - [ ] **Block hold vs window** — `BlockHoldTime` clamps at 0.27 s, so raising `ParryWindow` above that leaves the tail of the window unblocked.
+- [ ] **Ping smoothing** — `GetPingValue` now falls back to `Stats` and is clamped, but it still reports a raw instant sample. Half-ping is subtracted per attempt, so a jittery sample moves the window.
 
 ---
 
 ## 4. Config and profile saving
 
-- [ ] **`writeVerified` byte comparison** — re-reads the file and compares bytes exactly. Any executor that normalises newlines or adds a BOM makes every portable save fail with "A profile file could not be written and verified". Native JSON survives because it is one line.
 - [ ] **`stageNative` silent fallback** — depends on the `ui:GetGakuranConfig` source patch landing. If the INSui build changes, the patch is skipped without a word and saves drop to the staged-temp-file path.
-- [ ] **Learned file write failure** — `[Gakuran settings] Could not verify saved learning` on a real client. Same verification class as above; learned values can differ between sessions.
 - [ ] **Profile name rejections** — reserved stems (`basic`, `s config`, `con`, `nul`, `com1`…) and trailing space or dot are rejected with a message that does not say why.
 - [ ] **`mergeNative` resurrects removed keys** — a setting turned off in the new profile can come back from the old one, by design, and reads as a save bug.
+- [ ] **State file coverage** — selection is remembered from `GakuranConfigs/_gakuran_state.json`. Keybind changes and UI toggles still rely on the native profile write, so confirm they survive when the native file is missing.
 
 ---
 
@@ -88,4 +85,20 @@ Everything below sits on `DefaultReactionTime` (0.1 s). Any fight against these 
 
 - [ ] `UpdateSliders` is defined and never called.
 - [ ] `onLocalAnimationAdded` still carries commented-out blocks around the removed stun branch.
-- [ ] Duplicate `local` declarations jammed on one line in the UI section were split; confirm no others remain.
+- [ ] Confirm no other duplicate `local` declarations remain on one line.
+
+---
+
+## Done
+
+- [x] v7.10.30 — offsets resolver rewritten (versioned mirror + cache + degraded boot), startup no longer aborted by a missing offsets table
+- [x] v7.10.30 — local M1s no longer push the parry state machine into `STUNNED`
+- [x] v7.10.30 — autoplay receptor map cleared on refresh
+- [x] v7.10.30 — dead registry reassignment removed, `UpdateSliders` parameter dropped
+- [x] v7.10.31 — Sanda, Judo, Savate registered; their idle IDs ignored
+- [x] v7.10.31 — `gakuran-id-dump.lua` added
+- [x] v7.10.32 — Sanda's two M2 IDs merged into one slider and one learning key (`SharedTiming`)
+- [x] v7.10.32 — `ParryWindow` is 0.2 in both code and slider
+- [x] v7.10.32 — `GetPingValue` no longer depends on an undefined executor global; falls back to `Stats` and is clamped
+- [x] v7.10.32 — profile and learned writes verify through a newline/BOM-normalising compare
+- [x] v7.10.32 — selected config persists in `_gakuran_state.json` and is restored on load
