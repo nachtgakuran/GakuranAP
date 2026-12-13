@@ -13,7 +13,7 @@ Living list for `gakuran.lua` (v7.10.38). Check items off as they land. Anything
 | Jeet Kune Do | every move | new style, nothing recorded |
 | Niko | second awakened M2 | `84076430497473` is registered, the other is unknown |
 
-- [ ] Bajiquan idle ID - not recorded yet, needed for the ignore list
+- [ ] If an idle ID ever shows up inside GameConfig (someone pastes a stance into a style block), ignore it - unregistered ids cannot trigger anything on their own
 - [ ] Reworked styles - use each folder's `PrevId` attribute to fill `GakuranAnimationIdAliases`
 
 ---
