@@ -1,4 +1,4 @@
--- Gakuran Combat Control v7.10.36.
+-- Gakuran Combat Control v7.10.37.
 -- Includes profile save recovery, the latest animation IDs, and prior settings/log fixes.
 if type(rawget(_G, "__GakuranCombinedBaseLoaded")) == "table"
     and rawget(_G, "__GakuranCombinedBaseLoaded").jobId == game.JobId then
@@ -12,7 +12,7 @@ end
 
 _G.__GakuranCombinedBaseLoaded = {
     jobId = game.JobId,
-    version = "v7.10.36-combat-control",
+    version = "v7.10.37-combat-control",
 }
 
 -- Matcha currently does not schedule task.delay callbacks. Use a yielding
@@ -1929,19 +1929,19 @@ for _, spec in ipairs({
     {"NikoAnims", "M2", "83588203723783"},
 }) do
     local reworked = spec[1] == "LethweiAnims"
-    local learningName = reworked and ("Rework " .. spec[2]) or spec[2]
-    if spec[1] == "NikoAnims" and spec[2] == "M2" then
-        learningName = "M2 " .. spec[3]
-    end
-    GameConfig["rbxassetid://" .. spec[3]] = {
+    local info = {
         Style = spec[1],
         DisplayName = spec[2],
-        LearningName = learningName,
+        LearningName = spec[2],
         Reworked = reworked,
         Heavy = spec[2] == "M2",
         ProvisionalTiming = true,
         ReactionTime = DefaultReactionTime,
     }
+    if spec[1] == "NikoAnims" and spec[2] == "M2" then
+        info.SharedTiming = true
+    end
+    GameConfig["rbxassetid://" .. spec[3]] = info
 end
 for _, spec in ipairs({
     {"NikoAnims", "84076430497473", nil},
@@ -2232,7 +2232,7 @@ pcall(function()
 end)
 local UI_Window = UI_Library:CreateWindow({ 
     title = "GAKURAN",
-    subtitle = "COMBAT CONTROL  v7.10.36", 
+    subtitle = "COMBAT CONTROL  v7.10.37", 
     size = Vector2.new(uiWidth, uiHeight),
     rounding = 1.15,
     rowLines = true,
@@ -3099,7 +3099,7 @@ _G.__GakuranSharedConfigManager =
 
 _G.__GakuranSharedConfigManager.Version = 5
 _G.__GakuranSharedConfigManager.AppliedName = nil
-_G.__GakuranSharedConfigManager.DataVersion = "7.10.36"
+_G.__GakuranSharedConfigManager.DataVersion = "7.10.37"
 _G.__GakuranSharedConfigManager.StateFile = "GakuranConfigs/_gakuran_state.json"
 _G.__GakuranSharedConfigManager.NativeFolder = "auto_parry_builder"
 _G.__GakuranSharedConfigManager.AnimationIdAliases = GakuranAnimationIdAliases
@@ -12332,7 +12332,7 @@ end)
 AutoR_Main:Label("Leave this off unless the current playback byte has been verified; invalid reads can look stopped.")
 AutoR_Status:Button("Copy R trace", function()
     if type(setclipboard) == "function" then
-        setclipboard("Gakuran Auto R v7.10.36; bounded attempt trace\n" .. table.concat(AutoR.Trace, "\n"))
+        setclipboard("Gakuran Auto R v7.10.37; bounded attempt trace\n" .. table.concat(AutoR.Trace, "\n"))
         print("[Auto R] copied " .. tostring(#AutoR.Trace) .. " attempts/events")
     end
 end)
@@ -12849,4 +12849,4 @@ pcall(function()
     UI_Library:SetOpen(true)
 end)
 
-print("[Gakuran AP Share] loaded v7.10.36 Combat Control")
+print("[Gakuran AP Share] loaded v7.10.37 Combat Control")
