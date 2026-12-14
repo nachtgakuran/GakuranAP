@@ -1,4 +1,4 @@
--- Gakuran Combat Control v7.10.59.
+-- Gakuran Combat Control v7.10.61.
 -- Includes profile save recovery, the latest animation IDs, and prior settings/log fixes.
 if type(rawget(_G, "__GakuranCombinedBaseLoaded")) == "table"
     and rawget(_G, "__GakuranCombinedBaseLoaded").jobId == game.JobId then
@@ -12,7 +12,7 @@ end
 
 _G.__GakuranCombinedBaseLoaded = {
     jobId = game.JobId,
-    version = "v7.10.59-combat-control",
+    version = "v7.10.61-combat-control",
 }
 
 -- Matcha currently does not schedule task.delay callbacks. Use a yielding
@@ -2229,7 +2229,7 @@ pcall(function()
 end)
 local UI_Window = UI_Library:CreateWindow({ 
     title = "GAKURAN",
-    subtitle = "COMBAT CONTROL  v7.10.59", 
+    subtitle = "COMBAT CONTROL  v7.10.61", 
     size = Vector2.new(uiWidth, uiHeight),
     rounding = 1.15,
     theme = GakuranTheme,
@@ -3051,7 +3051,7 @@ _G.__GakuranSharedConfigManager =
 
 _G.__GakuranSharedConfigManager.Version = 5
 _G.__GakuranSharedConfigManager.AppliedName = nil
-_G.__GakuranSharedConfigManager.DataVersion = "7.10.59"
+_G.__GakuranSharedConfigManager.DataVersion = "7.10.61"
 _G.__GakuranSharedConfigManager.StateFile = "GakuranConfigs/_gakuran_state.json"
 _G.__GakuranSharedConfigManager.NativeFolder = "auto_parry_builder"
 _G.__GakuranSharedConfigManager.AnimationIdAliases = GakuranAnimationIdAliases
@@ -5384,63 +5384,6 @@ _G.__GakuranSharedConfigManager.EnsureFolder()
 _G.__GakuranSharedConfigManager.RefreshDropdown()
 UpdateClipboardSection()
 
--- ==========================================
-local PARRY_DISTANCE = 15 
-
-local lastParryAt = 0
-
-local function ListenForOrbs()
-    print("Listening for orbs")
-
-    local connection
-    
-    connection = RunService.Heartbeat:Connect(function()
-        -- Safely get the character and HumanoidRootPart every frame
-        local character = LocalPlayer.Character
-        local hrp = character and character:FindFirstChild("HumanoidRootPart")
-        if not hrp then return end
-        
-        local myPosition = hrp.Position
-        local ActiveOrbs = {}
-
-        local thrownFolder = game.Workspace:FindFirstChild("Thrown")
-        if thrownFolder then
-            for _, v in ipairs(thrownFolder:GetChildren()) do  
-                if (v.Name == "ArdourBall2" or v.Name == "ArdourBall") 
-                    and v:IsA("BasePart") 
-                    and v:IsDescendantOf(game.Workspace.Thrown) then -- Ensures it isn't a ghost instance
-                    
-                    table.insert(ActiveOrbs, v)
-                end
-            end
-        end
-
-        for i = #ActiveOrbs, 1, -1 do
-            local orb = ActiveOrbs[i]
-
-            -- Double check the orb didn't get destroyed mid-frame
-            if orb and orb.Parent then
-                local distance = (myPosition - orb.Position).Magnitude
-
-                if distance <= PARRY_DISTANCE and (tick() - lastParryAt >= 0.08) then
-                    lastParryAt = tick()
-                    
-                    BlockStart()
-                    BlockEnd()
-                    
-                    break 
-                end
-            end
-        end
-    end)
-    
-    return connection
-end
-
--- Start listening
-if game.PlaceId == 8668476218 or game.PlaceId == 134572803901609 then  
-    local orbListener = ListenForOrbs()    
-end
 
 -- ==========================================
 -- Configs 
@@ -8077,8 +8020,9 @@ function GakuranExtraUI.WithinTrelloReach(distance, character, config)
     return distance <= reach + (tonumber(GakuranExtraUI.TrelloReachMargin) or 2)
 end
 
-local function CalculateParryTiming(attackConfig, StartTime, Target)
-    
+local function CalculateParryTiming(attackConfig, StartTime, Target, PlaybackSpeed)
+    local speedScale = 1 / math.max(tonumber(PlaybackSpeed) or 1, 0.05)
+
     local optimalReactionTime = (
         attackConfig.ReactionTime
         or attackConfig.DefaultReactionTime
@@ -8123,17 +8067,21 @@ local function CalculateParryTiming(attackConfig, StartTime, Target)
     -- scales attack duration while leaving network delay independent of height.
     local pingFactor = GakuranExtraUI.HeightTimingModel == "Trello estimate" and 1 or HeightMultiplier
     local effectivePingCompensation = AppliedPingCompensation * pingFactor
+    -- Reaction times are calibrated at 1x playback. Height changes how long the
+    -- animation takes and so does playback speed, so both scale the stored
+    -- value. Ping and the user offset are real-time and never scale.
     local adjustedReactionTime
     if GakuranExtraUI.HeightTimingModel == "Trello estimate" then
-        adjustedReactionTime = (optimalReactionTime * HeightMultiplier) - AppliedPingCompensation + ParryOffset
+        adjustedReactionTime = (optimalReactionTime * HeightMultiplier * speedScale) - AppliedPingCompensation + ParryOffset
     else
-        adjustedReactionTime = ((optimalReactionTime - AppliedPingCompensation) * HeightMultiplier) + ParryOffset
+        adjustedReactionTime = ((optimalReactionTime * speedScale) - AppliedPingCompensation) * HeightMultiplier + ParryOffset
     end
 
     attackConfig._GakuranHeightMultiplier = HeightMultiplier
     attackConfig._GakuranHeightSource = HeightSource
     attackConfig._GakuranPingCompensation = effectivePingCompensation
     attackConfig._GakuranParryOffset = ParryOffset
+    attackConfig._GakuranSpeedScale = speedScale
 
 
     local parryWindowStart = adjustedReactionTime
@@ -8155,7 +8103,7 @@ local function UpdateAnimationRegistry(animKey, anim, now, currentTrackTime, att
         if playbackSpeed < 0.05 then playbackSpeed = 1 end
         local elapsedReal = math.max(tonumber(currentTrackTime) or 0, 0) / playbackSpeed
         local adjustedNow = now - elapsedReal - ConstLatency
-        local BlockStart, BlockExpire = CalculateParryTiming(attackConfig, adjustedNow, TargetCharacter)
+        local BlockStart, BlockExpire = CalculateParryTiming(attackConfig, adjustedNow, TargetCharacter, playbackSpeed)
 
         AnimationRegistry[animKey] = {
             StartTime = adjustedNow,
@@ -8180,7 +8128,7 @@ local function UpdateAnimationRegistry(animKey, anim, now, currentTrackTime, att
         if playbackSpeed < 0.05 then playbackSpeed = 1 end
         local elapsedReal = math.max(tonumber(currentTrackTime) or 0, 0) / playbackSpeed
         local adjustedNow = now - elapsedReal - ConstLatency
-        local BlockStart, BlockExpire = CalculateParryTiming(attackConfig, adjustedNow, TargetCharacter)
+        local BlockStart, BlockExpire = CalculateParryTiming(attackConfig, adjustedNow, TargetCharacter, playbackSpeed)
         
         regData.Processed = false
         regData.DidALoop = true
@@ -9412,7 +9360,8 @@ local function BlatantFaceTask()
                                 CalculateParryTiming(
                                     attackConfig,
                                     estimatedStart,
-                                    character
+                                    character,
+                                    playbackSpeed
                                 )
                         end
 
@@ -11593,6 +11542,7 @@ local function BeginOrUpdateTrack(target, animation, now)
 
         state = {
             startedAt = now - observedElapsed,
+            playbackSpeed = speed,
             lastPosition = position,
             lastSeenAt = now,
             attempted = false,
@@ -11621,6 +11571,7 @@ local function BeginOrUpdateTrack(target, animation, now)
 
     state.lastPosition = position
     state.lastSeenAt = now
+    state.playbackSpeed = speed
 
     return state, key
 end
@@ -11708,7 +11659,8 @@ local function EvaluateTarget(target, localRoot, now, styleProfile)
                 local impactAt = CalculateParryTiming(
                     attackConfig,
                     state.startedAt,
-                    character
+                    character,
+                    state.playbackSpeed
                 )
 
                 if impactAt then
@@ -12170,7 +12122,7 @@ end)
 AutoR_Main:Label("Leave this off unless the current playback byte has been verified; invalid reads can look stopped.")
 AutoR_Status:Button("Copy R trace", function()
     if type(setclipboard) == "function" then
-        setclipboard("Gakuran Auto R v7.10.59; bounded attempt trace\n" .. table.concat(AutoR.Trace, "\n"))
+        setclipboard("Gakuran Auto R v7.10.61; bounded attempt trace\n" .. table.concat(AutoR.Trace, "\n"))
         print("[Auto R] copied " .. tostring(#AutoR.Trace) .. " attempts/events")
     end
 end)
@@ -12675,4 +12627,4 @@ pcall(function()
     UI_Library:SetOpen(true)
 end)
 
-print("[Gakuran AP Share] loaded v7.10.59 Combat Control")
+print("[Gakuran AP Share] loaded v7.10.61 Combat Control")
