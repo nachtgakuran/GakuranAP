@@ -1,4 +1,4 @@
--- Gakuran Combat Control v7.10.61.
+-- Gakuran Combat Control v7.10.70.
 -- Includes profile save recovery, the latest animation IDs, and prior settings/log fixes.
 if type(rawget(_G, "__GakuranCombinedBaseLoaded")) == "table"
     and rawget(_G, "__GakuranCombinedBaseLoaded").jobId == game.JobId then
@@ -12,7 +12,7 @@ end
 
 _G.__GakuranCombinedBaseLoaded = {
     jobId = game.JobId,
-    version = "v7.10.61-combat-control",
+    version = "v7.10.70-combat-control",
 }
 
 -- Matcha currently does not schedule task.delay callbacks. Use a yielding
@@ -361,17 +361,179 @@ local function GetAnimatorAddress(Character)
     return Animator and Animator.Address or nil
 end
 
-local function GetPlayingAnimationTracks(Character)
-    local AnimatorAddress = GetAnimatorAddress(Character)
-    if not AnimatorAddress then
-        print("Failed to resolve Animator.")
+-- Stale-offset self-calibration (ported from the old Sharingan tracker).
+-- If the memory offsets no longer match the installed Roblox build, the
+-- animation list comes back empty. Scan the Animator for the circular track
+-- list and brute-force the Animation / AnimationId offsets once, then watch a
+-- live track to confirm TimePosition (and Speed beside it).
+local calibration = {
+    ready = false,
+    lastTry = 0,
+    timingDone = false,
+    timingSample = nil,
+    timingAttempts = 0,
+}
+
+local function calIsPointer(value)
+    return type(value) == "number" and value > 0x10000 and value < 0x7FFFFFFFFFFF
+end
+
+local function calWalkList(head, limit)
+    if not calIsPointer(head) then return nil end
+    local first = GakuranSafeMemoryRead("uintptr_t", head)
+    if first == head then return {} end
+    if not calIsPointer(first) then return nil end
+    local tracks = {}
+    local node = first
+    for _ = 1, limit do
+        local track = GakuranSafeMemoryRead("uintptr_t", node + KnownOffsets.NodeNext)
+        if calIsPointer(track) then
+            tracks[#tracks + 1] = track
+        end
+        local nextNode = GakuranSafeMemoryRead("uintptr_t", node)
+        if nextNode == head then return tracks end
+        if not calIsPointer(nextNode) then return nil end
+        node = nextNode
+    end
+    return tracks
+end
+
+local function calIsAssetId(id)
+    return type(id) == "string" and string.find(id, "%d%d%d%d") ~= nil
+end
+
+local function calTrackAnimationId(track, animOffset, idOffset)
+    local animation = GakuranSafeMemoryRead("uintptr_t", track + (animOffset or KnownOffsets.Animation))
+    if not calIsPointer(animation) then return nil end
+    local ptr = GakuranSafeMemoryRead("uintptr_t", animation + (idOffset or KnownOffsets.AnimationId))
+    return GakuranSafeMemoryRead("string", ptr)
+end
+
+local function calFindIdOffsets(track)
+    for animOffset = 0, 0x300, 8 do
+        local animation = GakuranSafeMemoryRead("uintptr_t", track + animOffset)
+        if calIsPointer(animation) then
+            for idOffset = 0, 0x300, 8 do
+                local ptr = GakuranSafeMemoryRead("uintptr_t", animation + idOffset)
+                if calIsAssetId(GakuranSafeMemoryRead("string", ptr)) then
+                    return animOffset, idOffset
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function calFix(name, value)
+    if KnownOffsets[name] == value then return end
+    KnownOffsets[name] = value
+    if type(offsets) == "table" then offsets[name] = value end
+    print(string.format("[AnimationTracker] stale offset %s -> 0x%X", tostring(name), value))
+end
+
+local function calibrateOffsetsOnce(animatorAddress)
+    local candidates = {}
+    for offset = 0, 0x1000, 8 do
+        local head = GakuranSafeMemoryRead("uintptr_t", animatorAddress + offset)
+        if calIsPointer(head) then
+            local tracks = calWalkList(head, 40)
+            if tracks and #tracks > 0 then
+                if calIsAssetId(calTrackAnimationId(tracks[1])) then
+                    calFix("ActiveAnimations", offset)
+                    return true
+                end
+                if #candidates < 6 then
+                    candidates[#candidates + 1] = { offset = offset, track = tracks[1] }
+                end
+            end
+        end
+    end
+    for _, candidate in ipairs(candidates) do
+        local animOffset, idOffset = calFindIdOffsets(candidate.track)
+        if animOffset then
+            calFix("ActiveAnimations", candidate.offset)
+            calFix("Animation", animOffset)
+            calFix("AnimationId", idOffset)
+            return true
+        end
+    end
+    return false
+end
+
+local function calReadFloats(track)
+    local floats = {}
+    for offset = 0, 0x300, 4 do
+        floats[offset] = GakuranSafeMemoryRead("float", track + offset)
+    end
+    return floats
+end
+
+local function calInRange(v)
+    return type(v) == "number" and v == v and v >= 0 and v <= 600
+end
+
+local function calMoved(a, b, elapsed, low, high)
+    if not calInRange(a) or not calInRange(b) then return false end
+    local delta = b - a
+    return delta >= elapsed * low and delta <= elapsed * high
+end
+
+local function calibrateTiming(tracks)
+    if calibration.timingDone or #tracks == 0 then return end
+    local now = os.clock()
+    local sample = calibration.timingSample
+    if not sample then
+        calibration.timingSample = {
+            track = tracks[1],
+            at = now,
+            floats = calReadFloats(tracks[1]),
+        }
         return
     end
+    local elapsed = now - sample.at
+    if elapsed < 0.3 then return end
+    calibration.timingSample = nil
+    if not table.find(tracks, sample.track) then return end
+    local before = sample.floats
+    local after = calReadFloats(sample.track)
+    local fileOffset = KnownOffsets.TimePosition
+    local a, b = before[fileOffset], after[fileOffset]
+    if calMoved(a, b, elapsed, 0.2, 5) then
+        calibration.timingDone = true
+        return
+    end
+    if calInRange(a) and calInRange(b) and b < a then
+        calibration.timingAttempts = calibration.timingAttempts + 1
+        if calibration.timingAttempts >= 5 then calibration.timingDone = true end
+        return
+    end
+    local best
+    for offset = 0, 0x300, 4 do
+        if calMoved(before[offset], after[offset], elapsed, 0.5, 1.6) then
+            if not best or math.abs(offset - fileOffset) < math.abs(best - fileOffset) then
+                best = offset
+            end
+        end
+    end
+    if not best then
+        calibration.timingAttempts = calibration.timingAttempts + 1
+        if calibration.timingAttempts >= 5 then calibration.timingDone = true end
+        return
+    end
+    local gap = KnownOffsets.Speed - KnownOffsets.TimePosition
+    calFix("TimePosition", best)
+    local speed = GakuranSafeMemoryRead("float", sample.track + best + gap)
+    if type(speed) == "number" and speed > 0 and speed < 10 then
+        calFix("Speed", best + gap)
+    end
+    calibration.timingDone = true
+end
 
+local function ReadAnimatorTracks(AnimatorAddress)
     -- This is the address of the head of the linked list of active animations
     local ListHead_Ptr = GakuranSafeMemoryRead("uintptr_t", AnimatorAddress + KnownOffsets.ActiveAnimations)
     if not ListHead_Ptr or ListHead_Ptr == 0 then
-        return
+        return nil
     end
 
     -- When you read the pointer at the head, you get the first node in the list (or the head itself if the list is empty)
@@ -416,6 +578,33 @@ local function GetPlayingAnimationTracks(Character)
     end
 
     return AnimationTracks
+end
+
+local function GetPlayingAnimationTracks(Character)
+    local AnimatorAddress = GetAnimatorAddress(Character)
+    if not AnimatorAddress then
+        print("Failed to resolve Animator.")
+        return
+    end
+
+    local tracks = ReadAnimatorTracks(AnimatorAddress)
+
+    if (not tracks or #tracks == 0) and not calibration.ready then
+        local now = os.clock()
+        if now - calibration.lastTry >= 1 then
+            calibration.lastTry = now
+            if calibrateOffsetsOnce(AnimatorAddress) then
+                calibration.ready = true
+                tracks = ReadAnimatorTracks(AnimatorAddress)
+            end
+        end
+    end
+
+    if tracks and #tracks > 0 and not calibration.timingDone then
+        calibrateTiming(tracks)
+    end
+
+    return tracks
 end
 
 local function GetTimePosition(AnimationTrackAddress)
@@ -1143,7 +1332,7 @@ local GameConfig = {
         ["rbxassetid://89266206062347"] = { DisplayName = "1stM1" },
         ["rbxassetid://118618177788645"] = { DisplayName = "2ndM1" },
         ["rbxassetid://92563642848078"] = { DisplayName = "3rdM1" },
-        ["rbxassetid://129685126037621"] = { DisplayName = "4thM1" },
+        ["rbxassetid://78435737457559"] = { DisplayName = "4thM1" },
         ["rbxassetid://84779382426562"] = { DisplayName = "M2" },
         ["rbxassetid://123851034848865"] = { DisplayName = "M2" },
     },
@@ -1665,6 +1854,26 @@ GameConfig["rbxassetid://75394567475187"] = {
     Style = "CQCAnims",
     DisplayName = "4thM1",
     ReactionTime = 0.240,
+}
+
+-- CQC M2 v1 and v2 ids reported in game. v2 is the awakened variant.
+GameConfig["rbxassetid://136636440521127"] = {
+    Style = "CQCAnims",
+    DisplayName = "M2",
+    LearningName = "M2",
+    Heavy = true,
+    ProvisionalTiming = true,
+    ReactionTime = DefaultReactionTime,
+}
+GameConfig["rbxassetid://114174927972832"] = {
+    Style = "CQCAnims",
+    DisplayName = "M2",
+    LearningName = "Awk M2",
+    Awakened = true,
+    ShortAwkLabel = true,
+    Heavy = true,
+    ProvisionalTiming = true,
+    ReactionTime = DefaultReactionTime,
 }
 
 -- Reference CQC behavior: this animation is a warning/unparryable phase. Mark
@@ -2229,7 +2438,7 @@ pcall(function()
 end)
 local UI_Window = UI_Library:CreateWindow({ 
     title = "GAKURAN",
-    subtitle = "COMBAT CONTROL  v7.10.61", 
+    subtitle = "COMBAT CONTROL  v7.10.70", 
     size = Vector2.new(uiWidth, uiHeight),
     rounding = 1.15,
     theme = GakuranTheme,
@@ -3051,7 +3260,7 @@ _G.__GakuranSharedConfigManager =
 
 _G.__GakuranSharedConfigManager.Version = 5
 _G.__GakuranSharedConfigManager.AppliedName = nil
-_G.__GakuranSharedConfigManager.DataVersion = "7.10.61"
+_G.__GakuranSharedConfigManager.DataVersion = "7.10.70"
 _G.__GakuranSharedConfigManager.StateFile = "GakuranConfigs/_gakuran_state.json"
 _G.__GakuranSharedConfigManager.NativeFolder = "auto_parry_builder"
 _G.__GakuranSharedConfigManager.AnimationIdAliases = GakuranAnimationIdAliases
@@ -3786,7 +3995,7 @@ function _G.__GakuranSharedConfigManager.Apply(config, sourceName, syncSliders)
                 math.clamp(
                     reaction,
                     0,
-                    1
+                    5
                 )
 
             info.ReactionTime =
@@ -5249,7 +5458,7 @@ local function CreateGroupSliders()
     local slots = {}
     for index = 1, maxSlots do
         local slotIndex = index
-        local slider = styleTimings:Slider("-", 0, 0.001, 0, 1, "s", function(value)
+        local slider = styleTimings:Slider("-", 0, 0.001, 0, 5, "s", function(value)
             local slot = slots[slotIndex]
             if slot and slot.members then
                 for _, entry in ipairs(slot.members) do
@@ -7661,7 +7870,7 @@ function BlockStart(StartTime, HoldFor)
         antiFeintState.CancelledAnimKey = nil
         antiFeintState.CancelledAt = 0
     end
-    ReleaseDeadline = math.max(StartTime, os.clock()) + HoldFor   
+    ReleaseDeadline = math.max(StartTime, os.clock()) + HoldFor
 
     --print(now, duration, "attempted block", holdTime and holdTime - now)
 
@@ -8119,6 +8328,7 @@ local function UpdateAnimationRegistry(animKey, anim, now, currentTrackTime, att
             RandomNum = math.random(1, 100),
             LastExecuteTime = 0, -- debounce timestamp
         }
+
     end
     
     local regData = AnimationRegistry[animKey]
@@ -8193,7 +8403,11 @@ local function ExecuteParry(regData, attackConfig)
             keyrelease(32)                      
         end)
         DodgeLockoutEnd = os.clock() + 0.2
-    elseif isHeavy and AutoDodgeToggle.Get() then
+    elseif AutoDodgeToggle.Get()
+        and GakuranExtraUI
+        and GakuranExtraUI.CombatAssist
+        and GakuranExtraUI.CombatAssist.IsAutoDodgeAttack
+        and GakuranExtraUI.CombatAssist.IsAutoDodgeAttack(attackConfig) then
         Dodge()
     --    DodgeLockoutEnd = os.clock() + 0.2
     else 
@@ -8234,7 +8448,9 @@ local function EvaluateAnimation(anim, character, localCharacter, localRoot, tar
                 or GameConfig[numericAnimationId]
             )
         )
-    if not attackConfig then return end
+    if not attackConfig then
+        return
+    end
     
     local animKey = anim.Address or anim
     currentActiveIds[animKey] = true
@@ -8267,8 +8483,12 @@ local function EvaluateAnimation(anim, character, localCharacter, localRoot, tar
     if regData.Processed then return end
 
     local attackDistance = CheckCharacterDistance(localRoot, targetRoot)
-    if attackDistance > AutoParryRange then return end
-    if not GakuranExtraUI.WithinTrelloReach(attackDistance, character, attackConfig) then return end
+    if attackDistance > AutoParryRange then
+        return
+    end
+    if not GakuranExtraUI.WithinTrelloReach(attackDistance, character, attackConfig) then
+        return
+    end
     
     -- PARRY FUNCTION OVERRIDE
     if attackConfig.ParryFunction and (now - regData.StartTime) <= (attackConfig.ReactionTime or DefaultReactionTime) + ParryWindow/2 then
@@ -8285,7 +8505,9 @@ local function EvaluateAnimation(anim, character, localCharacter, localRoot, tar
     end
     
     -- DIRECTION CHECKS
-    if not CheckAnimationDirection(character, localCharacter, localRoot, targetRoot, attackConfig) then return end
+    if not CheckAnimationDirection(character, localCharacter, localRoot, targetRoot, attackConfig) then
+        return
+    end
     local antiFeintState =
         GakuranExtraUI
         and GakuranExtraUI.AntiFeintState
@@ -8375,7 +8597,9 @@ local function EvaluateCharacter(character, localCharacter, localRoot, currentAc
     UpdateCharacterESP(character, Distance)    
     -- ANIMATION LOOP
     local activeAnimations = GetFrameAnimations(character)
-    if not activeAnimations or #activeAnimations == 0 then return end
+    if not activeAnimations or #activeAnimations == 0 then
+        return
+    end
     
     for _, anim in ipairs(activeAnimations) do
         EvaluateAnimation(anim, character, localCharacter, localRoot, targetRoot, currentActiveIds)
@@ -9295,7 +9519,9 @@ local function BlatantFaceTask()
 
                         local dodgeOwnsHeavy = false
 
-                        if isHeavy
+                        if combatAssist
+                            and combatAssist.IsAutoDodgeAttack
+                            and combatAssist.IsAutoDodgeAttack(attackConfig)
                             and AutoDodgeToggle
                             and AutoDodgeToggle.Get
                             and AutoDodgeToggle.Get() then
@@ -10168,6 +10394,25 @@ function GakuranExtraUI.CombatAssist.IsHeavy(attackConfig)
         or string.find(name, "M2", 1, true) ~= nil
 end
 
+-- Auto Dodge only reacts to M2s. Heavy-flagged moves whose name is not an M2
+-- are parried like any other attack.
+function GakuranExtraUI.CombatAssist.IsM2Attack(attackConfig)
+    if not attackConfig then return false end
+    local name = tostring(attackConfig.DisplayName or "")
+    return string.find(name, "M2", 1, true) ~= nil
+end
+
+-- Auto Dodge exception: Niko's crit variants stay Heavy-flagged and are not
+-- M2-named, and they are too fast to parry reliably, so they are dodged.
+function GakuranExtraUI.CombatAssist.IsAutoDodgeAttack(attackConfig)
+    if not attackConfig then return false end
+    if GakuranExtraUI.CombatAssist.IsM2Attack(attackConfig) then return true end
+    local style = tostring(attackConfig.Style or "")
+    local name = tostring(attackConfig.DisplayName or "")
+    return style == "NikoAnims"
+        and (name == "Redirect Crit" or name == "Dodge Crit")
+end
+
 function GakuranExtraUI.CombatAssist.IsWingChunCounter(attackConfig)
     if not attackConfig then
         return false
@@ -10195,6 +10440,7 @@ function GakuranExtraUI.CombatAssist.HandleHeavy(regData, attackConfig)
         -- Use the registry's already-stable per-animation random number so the
         -- choice cannot flip back and forth across render frames.
         if AutoDodgeToggle.Get()
+            and GakuranExtraUI.CombatAssist.IsAutoDodgeAttack(attackConfig)
             and (tonumber(regData.RandomNum) or 100) <= 50 then
 
             Dodge()
@@ -10210,6 +10456,7 @@ function GakuranExtraUI.CombatAssist.HandleHeavy(regData, attackConfig)
 
     if mode == "Dash CD -> Parry" then
         if AutoDodgeToggle.Get()
+            and GakuranExtraUI.CombatAssist.IsAutoDodgeAttack(attackConfig)
             and GakuranExtraUI.CombatAssist.DashReady() then
 
             Dodge()
@@ -10786,6 +11033,7 @@ local function MainLoop()
 
     if (now - LastCycleCheck >= UTILITY_TICK) then
         LastCycleCheck = now
+
         if AutoTargetNearest.Get() then
             CycleEvent(false)
         end
@@ -12045,13 +12293,7 @@ function AutoR:GetRuntimeState()
         lastLocalCriticalAge = os.clock() - Runtime.lastLocalCriticalAt,
         staleCooldownReads = Runtime.staleCooldownReads,
         lastBlockedReason = Runtime.lastBlockedReason,
-        ignoredEnemyWingChunM2Entries = (function()
-            local count = 0
-            for _ in pairs(IgnoredEnemyWingChunM2Configs) do
-                count = count + 1
-            end
-            return count
-        end)(),
+        ignoredEnemyWingChunM2Entries = 0,
         collectionRange = math.max(
             tonumber(AutoR.Config.CycleRange) or 0,
             tonumber(AutoR.Config.HitRange) or 0
@@ -12122,7 +12364,7 @@ end)
 AutoR_Main:Label("Leave this off unless the current playback byte has been verified; invalid reads can look stopped.")
 AutoR_Status:Button("Copy R trace", function()
     if type(setclipboard) == "function" then
-        setclipboard("Gakuran Auto R v7.10.61; bounded attempt trace\n" .. table.concat(AutoR.Trace, "\n"))
+        setclipboard("Gakuran Auto R v7.10.70; bounded attempt trace\n" .. table.concat(AutoR.Trace, "\n"))
         print("[Auto R] copied " .. tostring(#AutoR.Trace) .. " attempts/events")
     end
 end)
@@ -12627,4 +12869,4 @@ pcall(function()
     UI_Library:SetOpen(true)
 end)
 
-print("[Gakuran AP Share] loaded v7.10.61 Combat Control")
+print("[Gakuran AP Share] loaded v7.10.70 Combat Control")
